@@ -75,7 +75,8 @@ const TABLE = [
   [[B.REMAINS], 0.3, null, 0],
   [[B.CAMPFIRE, B.FIRE_PIT, B.GLASS], 0.5, null, 0],
   [[B.GLOWSTONE], 1.0, 'pick', 0],
-  [[B.BLACK_HOLE], 1.0, null, 0],
+  [[B.HAWKING_SEED], 2.0, 'pick', 0], // §109 (the Black Hole itself has no rule now: unbreakable)
+  [[B.PORTAL_GENERATOR], 3.0, 'pick', 0], // §110
   [[B.KILN], 3.0, 'pick', 0],
   [[B.BLOOMERY], 4.0, 'pick', 2],
   [[B.FORGE], 5.0, 'pick', 2],
@@ -129,7 +130,8 @@ describe('BLOCK_RULES (§6.3)', () => {
     // (v0.14: harmless now — the ids once held by `reserved_*` placeholders are all real blocks.)
     // §85: a natural spring cannot be broken in Survival (the rock runs deep): SPRING and SPRING_DRAWN have no rule
     // §89: nor can the aquifer, in either mode
-    expect(nulls).toEqual(BLOCKS.filter((b) => b.id === B.AIR || b.id === B.BEDROCK || isWater(b.id) || b.name.startsWith('reserved_')
+    // §109: nor can a Black Hole, in either mode (only a Hawking Seed ends it)
+    expect(nulls).toEqual(BLOCKS.filter((b) => b.id === B.AIR || b.id === B.BEDROCK || b.id === B.BLACK_HOLE || isWater(b.id) || b.name.startsWith('reserved_')
       || b.id === B.SPRING || b.id === B.SPRING_DRAWN || b.id === B.AQUIFER
       || b.id === B.BRICK_SHADOW || b.id === B.BRICK_FILL || b.id === B.BRICK_GAP).map((b) => b.id)); // §93: a brick's shadow is dug as the brick
     for (let id = B.COLLAPSAR_CHARGE; id <= B.COHERER_RECEIVER; id++) {

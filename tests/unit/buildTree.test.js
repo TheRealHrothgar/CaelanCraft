@@ -223,7 +223,8 @@ describe('the build tree with the circuits off (§94.4)', () => {
   const off = buildTreeModel({ circuits: false });
   it('the circuit keys: every electric part, the materials only they take, and the Lab; what burns is not a circuit', () => {
     expect(CIRCUIT_KEYS).toEqual(['blasting_machine', 'brown_wire', 'carbon_filament', 'clockwork_timer', 'coherer_receiver',
-      'copper_wire', 'earth_wire', 'electric_bell', 'filament_lamp', 'igniter', 'iron_filings', 'knife_switch', 'lab', 'push_button',
+      'copper_wire', 'earth_wire', 'electric_bell', 'filament_lamp', 'igniter', 'iron_filings', 'knife_switch', 'lab',
+      'portal_generator', 'push_button', // §110.5: the Portal Generator is a load — with the circuits off nothing could power it
       'relay', 'selenium', 'selenium_panel', 'spark_transmitter', 'terminal_board', 'voltaic_battery', 'white_wire']);
     for (const k of ['black_powder', 'powder_fuse', 'powder_keg', 'torch', 'sulfur', 'saltpetre', 'campfire', 'collapsar_charge']) {
       expect(isCircuitKey(k), k).toBe(false);

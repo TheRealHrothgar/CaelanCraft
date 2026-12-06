@@ -1246,6 +1246,19 @@ const MATERIAL_PAINTERS = {
     ic.set(5, 6, 0xffffff); // a glint on the glass
     ic.set(6, 5, 0xd8f0f4);
   },
+  portal_gun(ic) {
+    // §110.6: a stubby hand coil — a dark casing with a wooden grip, a fat copper coil round the barrel and a ring of
+    // teal light at the muzzle (the Portal Generator's colours)
+    ic.rect(3, 10, 5, 14, 0x8a5a30); // the grip
+    ic.rect(3, 10, 3, 14, 0xa8743e);
+    ic.rect(2, 6, 11, 9, 0x2c3038); // the casing
+    ic.rect(2, 6, 11, 6, 0x4a505c);
+    ic.rect(6, 4, 9, 11, 0xd9843f); // the coil
+    ic.rect(7, 4, 7, 11, 0xa85a26);
+    ic.rect(9, 4, 9, 11, 0xa85a26);
+    ic.set(6, 12, 0xd2a845); // the trigger
+    ic.ellipse(13, 7.5, 2.4, 3.4, (x, y, u, v) => (u * u + v * v < 0.2 ? 0xc8fff6 : 0x3fe0d0)); // the muzzle's light
+  },
 };
 
 // ---------------------------------------------------------------------------------------------------------------

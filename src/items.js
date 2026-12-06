@@ -145,6 +145,9 @@ const MATERIAL_ROWS = [
   // §102: carried anywhere in the pack, it puts north on the HUD's wind vane (compass.js). Made at the Forge; no tool, it
   // never wears. The last of the materials.
   ['compass', 'Compass', 1],
+  // §110.6 the Portal Gun: Place opens a wormhole's mouth where it is aimed, held open for a few seconds by the shot's
+  // own charge. Creative only (no recipe yet, like the Portal Generator); it never wears.
+  ['portal_gun', 'Portal Gun', 1],
 ];
 
 /**

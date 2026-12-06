@@ -7,7 +7,7 @@
 // Every Linstock rule applies to it unchanged.
 import {
   BATTERY_V, BLASTER_V, SELENIUM_MAX_V, LAMP_MIN_V, COIL_MIN_V, IGNITER_MIN_V, LAMP_AMPS, BELL_AMPS, IGNITER_AMPS, COIL_AMPS,
-  RADIO_CHANNELS, RADIO_BASE_M, RADIO_STEP_M,
+  RADIO_CHANNELS, RADIO_BASE_M, RADIO_STEP_M, PORTAL_MIN_V, PORTAL_AMPS,
 } from './config.js';
 import { BLOCK, BLOCKS } from './blocks.js';
 import { FACE_NORMALS, FACE_OPPOSITE, SIDE_FACE_COUNT } from './hex.js';
@@ -65,6 +65,10 @@ const TIP = Object.freeze({
     'once. Kegs were hooped with copper or wood, never iron, so a knock could not strike a spark.',
   charge: 'In the 1960s, before John Wheeler\'s name "black hole" caught on (1967), astronomers spoke of collapsars. A fuse, ' +
     'an igniter or a radio pulse sets this one off; then walk straight away.',
+  // §110.5: the Portal Generator is a load like any other, and a hungry one.
+  portal: 'A wormhole is a short cut through space (Einstein and Rosen, 1935). Its throat tries to snap shut, so the ' +
+    'generator must hold it open all the time. That takes a lot of current: a battery lasts ten minutes. No power, no ' +
+    'wormhole.',
 });
 
 /**
@@ -140,12 +144,16 @@ const PART_LIST = [
   part({ id: B.COHERER_RECEIVER, key: 'rx', role: 'contact', vMin: COIL_MIN_V, amps: COIL_AMPS, input: true, earth: true,
     fields: [LABEL, 'on', 'f', 'm', 'ch'], origin: 'A coherer with a local relay and an electric tapper', tip: TIP.rx }),
   part({ id: B.POWDER_KEG, key: 'keg', role: 'ignitable', origin: 'A copper-hooped keg of black powder', tip: TIP.keg }),
+  // §110.5: a wormhole is held open by power — the generator is a load (and it is not one of §50's 20 blocks: id 180)
+  part({ id: B.PORTAL_GENERATOR, key: 'portal', role: 'load', vMin: PORTAL_MIN_V, amps: PORTAL_AMPS, earth: true, fields: [LABEL],
+    origin: 'A field coil that holds a wormhole\'s throat open (fictional)', tip: TIP.portal }),
   // Not a part (isPart is false; partTip, partOrigin and partByKey ignore it): indexed only so the flame rule can find it.
   part({ id: B.CAMPFIRE, key: 'campfire', role: 'flame', origin: '', tip: '' }),
 ];
 
 /**
- * The part table, by block id: the 20 circuit blocks, the Powder Keg and (as a flame only) the Campfire. Frozen.
+ * The part table, by block id: the 20 circuit blocks, the Powder Keg, the Portal Generator (§110.5) and (as a flame only)
+ * the Campfire. Frozen.
  * @type {Readonly<Record<number, Readonly<PartDef>>>}
  */
 export const PARTS = Object.freeze(Object.fromEntries(PART_LIST.map((p) => [p.id, p])));
@@ -192,7 +200,7 @@ export function partByKey(k) {
   return (typeof k === 'string' && BY_KEY.get(k)) || null;
 }
 
-/** @returns {boolean} a circuit part: the 20 new blocks and the Powder Keg (not the Campfire) */
+/** @returns {boolean} a circuit part: the 20 new blocks, the Powder Keg and the Portal Generator (not the Campfire) */
 export function isPart(id) {
   return inTable(PART_IDS, id);
 }

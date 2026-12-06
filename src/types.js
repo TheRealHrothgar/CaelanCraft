@@ -296,6 +296,9 @@
  * @property {SurvivalJSON} [survival]        optional (v0.9) the frozen or live survival state; absent = never in Survival
  * @property {ContainersJSON} [containers]    optional (v0.9) baskets and belongings; absent = none
  * @property {boolean} [blackholes]   optional (DESIGN-circuits §6.4) the world's black-holes switch; anything but false = on
+ * @property {Array<Array<number|number[]>>} [holes]  optional (CONTRACTS 109.8) the black holes that are no longer plain
+ *   seed masses: [q, y, r, mass (tonnes), charge, memory]
+ * @property {number[][]} [portals]   optional (CONTRACTS 110.4) the Portal Generators: [q, y, r, seq, base, roll]
  * @property {boolean} [circuits]     optional (DESIGN-circuits §6.4) the world's circuits switch; anything but false = on
  * @property {CircuitPartsJSON} [circuitParts]  optional (DESIGN-circuits §6.4) configured circuit parts; absent = none
  * @property {{name?: string, createdAt?: number, lastPlayed?: number}} [meta]
@@ -367,13 +370,22 @@
 /**
  * A black-hole event (blackholes.drainEvents, DESIGN-circuits §6.2.4): a phase change of one hole, with its centre.
  * @typedef {Object} BlackHoleEvent
- * @property {'arm'|'flash'|'implode'|'formed'|'collapsed'|'cancelled'} type
+ * @property {'arm'|'flash'|'implode'|'formed'|'collapsed'|'cancelled'|'merged'|'charged'|'unbound'|'radiate'|'evaporated'} type
+ *   §109: `merged` (two holes became this one), `charged` (a Hawking Seed fell in), `unbound` (it begins to evaporate),
+ *   `radiate` (an evaporating hole gives back `n` of `what`), `evaporated` (it is gone)
  * @property {number} q
  * @property {number} y
  * @property {number} r
  * @property {number} cx        centre, world units
  * @property {number} cy
  * @property {number} cz
+ * @property {number} [mass]    the hole's mass, tonnes (events of a tracked hole; `evaporated`: before it evaporated)
+ * @property {number} [size]    its size (blackholes.holeSize)
+ * @property {number} [lost]    `merged`: the mass radiated away as gravitational waves, tonnes
+ * @property {number} [with]    `merged`: the mass of the hole that was swallowed, tonnes
+ * @property {number} [ratio]   `charged`: charge / mass, 0..1
+ * @property {number} [what]    `radiate`: a holeMemory code (a block id, an item, a being)
+ * @property {number} [n]       `radiate`: how many
  */
 
 /**
@@ -382,12 +394,14 @@
  * @property {number} cx
  * @property {number} cy
  * @property {number} cz
- * @property {number} phase     blackholes.PHASE: 0 ARM, 1 FLASH, 2 IMPLODE, 3 VORTEX
+ * @property {number} phase     blackholes.PHASE: 0 ARM, 1 FLASH, 2 IMPLODE, 3 VORTEX, 4 EVAPORATE, 5 BURST (a shock ring: §109)
  * @property {number} s         progress through the phase, 0..1
  * @property {number} strength  1, or 0.2 for an inert hole or while black holes are switched off
  * @property {number} seed      0..1, a hash of the cell key
  * @property {number} age       seconds since arming began (Infinity for a hole loaded as a vortex)
  * @property {boolean} full     among the nearest maxFull: drawn with its disk, shell and lensed band
+ * @property {number} [size]    the horizon against a seed-mass hole's (1 when absent; CONTRACTS 109)
+ * @property {number} [charge]  charge / mass, 0..1 (CONTRACTS 109)
  */
 
 /**

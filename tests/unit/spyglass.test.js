@@ -441,7 +441,7 @@ describe('§103 main\'s wiring (read from the source)', () => {
     expect(step).toContain('glassPlaceHeld = g.held;');
     expect(step).toContain('return g.mine;');
     // the Creative frame: the glass first, then the draw, then the control latch and placing
-    expect(main).toContain('if (!glassPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);');
+    expect(main).toContain('if (!glassPlaceStep(mouse) && !gunPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);');
   });
 });
 

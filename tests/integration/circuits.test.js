@@ -147,7 +147,7 @@ function reloadFrom(text, opts = {}) {
 }
 
 describe('§4.14 example 2, the timed charge: all the way to a vortex', () => {
-  it('a 30 s pulse fires the igniter at 5.5 V; the charge arms, flashes, implodes and forms 1.9 s later; eaten blocks spiral in', () => {
+  it('a 30 s pulse fires the igniter at 5.5 V; the charge arms, flashes, implodes and forms 2.9 s later (§109; 1.9 before); eaten blocks spiral in', () => {
     const env = rig();
     env.put(0, 0, B.VOLTAIC_BATTERY);
     env.put(1, 0, B.CLOCKWORK_TIMER);
@@ -179,8 +179,8 @@ describe('§4.14 example 2, the timed charge: all the way to a vortex', () => {
     expect(t).toBeLessThan(1);
     expect(env.circuits.probe(6, Y, 0).volts).toBe(5.5); // 6 − 4 × 0.125 (2 A)
     const t0 = env.runUntil(() => env.blackHoles.size > 0 && [...env.blackHoles.holes.values()][0].phase === PHASE.VORTEX, 5);
-    expect(t0).toBeGreaterThan(1.7);
-    expect(t0).toBeLessThan(2.1);
+    expect(t0).toBeGreaterThan(2.7); // §109: ARM 0.4 + the explosion 0.9 + the implosion 1.6
+    expect(t0).toBeLessThan(3.1);
     expect(env.fx.events.map((e) => e.type)).toEqual(['arm', 'flash', 'implode', 'formed']);
     expect(env.world.getBlock(7, Y, 0)).toBe(B.BLACK_HOLE);
     // The vortex eats its neighbourhood: the eaten blocks (stone below, the battery's cell…) start their infall.

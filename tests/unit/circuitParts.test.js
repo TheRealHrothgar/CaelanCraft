@@ -60,6 +60,8 @@ const TABLE = [
     key: 'rx', role: 'contact', vMin: 2.5, amps: 0.5, input: true, earth: true, fields: ['l', 'on', 'f', 'm', 'ch'],
   }],
   ['POWDER_KEG', { key: 'keg', role: 'ignitable' }],
+  // §110.5: the Portal Generator is a load (a wormhole is held open by power); it is not one of §50's 20 blocks
+  ['PORTAL_GENERATOR', { key: 'portal', role: 'load', vMin: 4.5, amps: 6, earth: true, fields: ['l'] }],
   ['CAMPFIRE', { key: 'campfire', role: 'flame' }],
 ];
 
@@ -85,14 +87,15 @@ const TIPS = {
   POWDER_FUSE: 'Safety fuse: a thread of black powder sealed in tarred twine (Bickford, 1831). It burns at a steady speed, about 1 cm a second in real life, even under water, and is used up. Ours burns 2.5 cells a second.',
   POWDER_KEG: 'Black powder is 75 % saltpetre, 15 % charcoal and 10 % sulfur. When the flame reaches the powder, it goes off at once. Kegs were hooped with copper or wood, never iron, so a knock could not strike a spark.',
   COLLAPSAR_CHARGE: 'In the 1960s, before John Wheeler\'s name "black hole" caught on (1967), astronomers spoke of collapsars. A fuse, an igniter or a radio pulse sets this one off; then walk straight away.',
+  PORTAL_GENERATOR: 'A wormhole is a short cut through space (Einstein and Rosen, 1935). Its throat tries to snap shut, so the generator must hold it open all the time. That takes a lot of current: a battery lasts ten minutes. No power, no wormhole.',
 };
 
-/** The parts (isPart): the 20 new blocks and the keg. */
-const PART_IDS = [...NEW_IDS, B.POWDER_KEG];
+/** The parts (isPart): the 20 new blocks, the keg and (§110.5) the Portal Generator. */
+const PART_IDS = [...NEW_IDS, B.POWDER_KEG, B.PORTAL_GENERATOR];
 
 describe('PARTS and partOf (§4.2)', () => {
-  it('holds exactly the 20 new ids, the Powder Keg and the Campfire (as a flame), each matching the §4.2 / §4.8 table', () => {
-    expect(TABLE.map(([k]) => k)).toEqual([...NEW_KEYS, 'POWDER_KEG', 'CAMPFIRE']);
+  it('holds exactly the 20 new ids, the Powder Keg, the Portal Generator and the Campfire (as a flame), each matching the §4.2 / §4.8 table', () => {
+    expect(TABLE.map(([k]) => k)).toEqual([...NEW_KEYS, 'POWDER_KEG', 'PORTAL_GENERATOR', 'CAMPFIRE']);
     expect(Object.keys(PARTS).map(Number).sort((a, b) => a - b)).toEqual(TABLE.map(([k]) => B[k]).sort((a, b) => a - b));
     for (const [blockKey, row] of TABLE) {
       const id = B[blockKey];
@@ -167,7 +170,7 @@ describe('PARTS and partOf (§4.2)', () => {
       expect(new Set(d.fields).size, d.key).toBe(d.fields.length);
     }
     const labelled = Object.values(PARTS).filter((d) => d.fields.includes('l')).map((d) => d.id).sort((a, b) => a - b);
-    expect(labelled).toEqual(CAB_KEYS.map((k) => B[k]).sort((a, b) => a - b));
+    expect(labelled).toEqual([...CAB_KEYS.map((k) => B[k]), B.PORTAL_GENERATOR].sort((a, b) => a - b)); // and the generator (§110.5)
     // The input face is stored exactly for the parts with an input.
     for (const d of Object.values(PARTS)) expect(d.fields.includes('f'), d.key).toBe(d.input);
     // nc only on the button and the relay (§7 B); ch only on the radio pair; c only on the battery.
@@ -196,7 +199,7 @@ describe('PARTS and partOf (§4.2)', () => {
     }
   });
 
-  it('isPart is exactly the 20 new blocks and the Powder Keg (the Campfire is only indexed as a flame)', () => {
+  it('isPart is exactly the 20 new blocks, the Powder Keg and the Portal Generator (the Campfire is only indexed as a flame)', () => {
     expect(ALL_IDS.filter(isPart)).toEqual([...PART_IDS].sort((a, b) => a - b));
     expect(isPart(B.CAMPFIRE)).toBe(false);
     for (const bad of JUNK) expect(isPart(bad), String(bad)).toBe(false);

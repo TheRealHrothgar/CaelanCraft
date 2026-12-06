@@ -250,7 +250,7 @@ describe('families open in a drawer band below their row (§5.3)', () => {
     expect(cell(BLOCK.WOOL_RED)).not.toBeNull();
     // 121 blocks and every item that is not a block item
     expect(grid.querySelectorAll('.picker-cell[data-item-key]')).toHaveLength(ITEM_KEYS.filter((k) => ITEMS[k].kind !== 'block').length);
-    expect(grid.querySelectorAll('.picker-cell[data-block-id]')).toHaveLength(121); // §101: + the Pennant; §94: + the Lab; // + §85: the two beds, the well and the rain barrel; + the Workbench (§67) and the Snare (§69); + the seven plants of §76 flora; + the seven of §81
+    expect(grid.querySelectorAll('.picker-cell[data-block-id]')).toHaveLength(123); // §109, §110: + the Hawking Seed and the Portal Generator; §101: + the Pennant; §94: + the Lab; // + §85: the two beds, the well and the rain barrel; + the Workbench (§67) and the Snare (§69); + the seven plants of §76 flora; + the seven of §81
     menus.hidePicker();
     menus.showPicker([...DEFAULT_HOTBAR], 0);
     expect($('picker-showall').checked).toBe(true);

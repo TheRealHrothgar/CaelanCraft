@@ -110,7 +110,7 @@ export const PICKER_SECTIONS = Object.freeze([
     fam('wires', 'Insulated & Earth Wire', ['brown_wire', 'white_wire', 'earth_wire'], 'wires'),
     'terminal_board',
   ]),
-  sec('exotic', 'Exotic', 'collapsar_charge', ['collapsar_charge', 'rune_block']),
+  sec('exotic', 'Exotic', 'collapsar_charge', ['collapsar_charge', 'hawking_seed', 'portal_generator', 'rune_block']),
   sec('liquids', 'Liquids', 'water', ['water']),
 ]);
 
@@ -130,6 +130,7 @@ export const PICKER_ITEM_SECTIONS = Object.freeze([
     'fire_drill', 'crucible', 'casting_mold', 'compass', 'handbook', // §102: the Compass
     'spyglass', // §103
     'fishing_rod', // §106
+    'portal_gun', // §110.6
   ]),
   // what hurts a creature: the swords and the spear, and what flies (looseItems.throwOf: the spear, a thrown rock; §100
   // the bows and the arrows of every age they shoot — the darts are retired)
@@ -188,6 +189,8 @@ export const PICKER_ALIASES = Object.freeze({
   powder_keg: Object.freeze(['barrel', 'explosive', 'gunpowder', 'bomb', 'keg', 'blast barrel']),
   powder_fuse: Object.freeze(['safety fuse', 'fuse', 'cord']),
   collapsar_charge: Object.freeze(['black hole', 'singularity', 'vortex']),
+  hawking_seed: Object.freeze(['black hole', 'evaporate', 'extinguish', 'antidote', 'charge']),
+  portal_generator: Object.freeze(['wormhole', 'teleport', 'gate', 'warp', 'tear']),
   copper_wire: Object.freeze(['cable', 'conductor', 'wire']),
   brown_wire: Object.freeze(['insulated', 'cable', 'wire']),
   white_wire: Object.freeze(['insulated', 'cable', 'wire']),
@@ -218,6 +221,7 @@ export const PICKER_ITEM_ALIASES = Object.freeze({
   casting_mold: Object.freeze(['mould', 'cast']),
   handbook: Object.freeze(['book', 'guide', 'field book', 'manual']),
   compass: Object.freeze(['north', 'direction', 'navigation', 'needle']), // §102
+  portal_gun: Object.freeze(['wormhole', 'teleport', 'warp', 'ray']), // §110.6
   flint_spear: Object.freeze(['javelin', 'throw', 'hunting']),
   // §100: the bows' own words are PICKER_TOOL_WORDS.bow; every arrow is found by "arrow" (its name), and by these
   ...Object.fromEntries(['stone_arrow', 'flint_arrow', 'copper_arrow', 'bronze_arrow', 'iron_arrow', 'steel_arrow']

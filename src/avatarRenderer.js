@@ -337,6 +337,7 @@ export function createAvatarRenderer(scene, { avatar = '' } = {}) {
   group.name = 'avatars';
   const armGroup = new THREE.Group();
   armGroup.name = 'avatar-arm';
+  armGroup.userData.caelNoShadow = true; // §108.1: a hand in front of the eye casts no shadow on the world and takes none
   armGroup.matrixAutoUpdate = false;
   scene.add(group);
   scene.add(armGroup);

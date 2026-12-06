@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { createVortexRenderer } from '../../src/vortexRenderer.js';
-import { VORTEX_BILLBOARD, VORTEX_CORE_R, VORTEX_MAX_CORES } from '../../src/config.js';
+import { VORTEX_BILLBOARD, VORTEX_SHADOW_R, VORTEX_MAX_CORES } from '../../src/config.js';
 import { PHASE, BlackHoles } from '../../src/blackholes.js';
 
 const view = (cx, extra = {}) => ({ cx, cy: 10.5, cz: 0, phase: PHASE.VORTEX, s: 1, strength: 1, seed: 0.25, age: Infinity, full: true, ...extra });
@@ -46,7 +46,7 @@ describe('createVortexRenderer', () => {
     vr.dispose();
   });
 
-  it('the billboard is a VORTEX_BILLBOARD (3.6) square; the core a VORTEX_CORE_R sphere; the disk the 0.5–3.4 ring, flat', () => {
+  it('the billboard is a VORTEX_BILLBOARD (3.6) square; the core a VORTEX_SHADOW_R sphere (the whole shadow, opaque); the disk the 0.5–3.4 ring, flat', () => {
     const { vr, meshes } = setup();
     const [core, billboard, disk] = meshes();
     expect(VORTEX_BILLBOARD).toBe(3.6);
@@ -68,7 +68,11 @@ describe('createVortexRenderer', () => {
     core.getMatrixAt(0, m);
     const s = new THREE.Vector3();
     m.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
-    expect(s.x).toBeCloseTo(VORTEX_CORE_R, 6);
+    expect(s.x).toBeCloseTo(VORTEX_SHADOW_R, 6);
+    // §109.8: nothing is seen through a hole — the sphere is opaque, writes depth, and reaches the photon ring (0.72)
+    expect(VORTEX_SHADOW_R).toBeGreaterThan(0.6);
+    expect(VORTEX_SHADOW_R).toBeLessThan(0.72);
+    expect([core.material.transparent, core.material.depthWrite]).toEqual([false, true]);
     vr.dispose();
   });
 
@@ -107,9 +111,9 @@ describe('createVortexRenderer', () => {
       return new THREE.Vector3().setFromMatrixScale(m).x;
     };
     expect([0, 1, 2].map(scale)).toEqual([0, 0, 0]);
-    expect(scale(3)).toBeCloseTo(VORTEX_CORE_R, 6);
+    expect(scale(3)).toBeCloseTo(VORTEX_SHADOW_R, 6);
     vr.sync([view(0, { s: 0.5 })], 1.1);
-    expect(scale(0)).toBeGreaterThan(VORTEX_CORE_R); // the ease-out-back overshoot of the pop
+    expect(scale(0)).toBeGreaterThan(VORTEX_SHADOW_R); // the ease-out-back overshoot of the pop
     // Fewer views; none at all.
     vr.sync([view(3)], 2);
     expect([core.count, billboard.count, disk.count, shell.count]).toEqual([1, 1, 1, 0]);
@@ -157,7 +161,8 @@ describe('createVortexRenderer', () => {
     }
     expect(disk.material.side).toBe(THREE.DoubleSide);
     expect(disk.material.forceSinglePass).toBe(true);
-    expect(shell.material.side).toBe(THREE.FrontSide);
+    expect(shell.material.side).toBe(THREE.DoubleSide); // §109: the fireball reaches 10 m, the eye is often inside it
+    expect(shell.material.forceSinglePass).toBe(true);
     vr.dispose();
   });
 

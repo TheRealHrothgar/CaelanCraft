@@ -361,7 +361,7 @@ describe('wireSegments: powder fuse (§4.11)', () => {
 
 describe('wireSegments: device models, binding posts, range and buffers', () => {
   it('every device draws its model: one body record per part, in its cell, in a known batch, never violet', () => {
-    expect(MODEL_IDS).toEqual([B.COLLAPSAR_CHARGE, ...Array.from({ length: 13 }, (_, i) => B.TERMINAL_BOARD + i)]);
+    expect(MODEL_IDS).toEqual([B.COLLAPSAR_CHARGE, ...Array.from({ length: 13 }, (_, i) => B.TERMINAL_BOARD + i), B.PORTAL_GENERATOR]); // §110.2: + the Portal Generator
     for (const id of MODEL_IDS) {
       const out = build(fakeWorld().set(3, 10, -2, id), 0, 10.5, 0);
       const b = bodies(out);

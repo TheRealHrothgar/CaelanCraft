@@ -223,7 +223,9 @@ set([B.CAMPFIRE], 0.5, null, 0, [always(drop('rock', 4))]);
 set([B.FIRE_PIT], 0.5, null, 0, [always(drop('rock', 4)), always(drop('charcoal', 1))]);
 set([B.GLASS], 0.5, null, 0, [always(drop('glass_shards', [1, 2]))]);
 set([B.GLOWSTONE], 1.0, 'pick', 0, SELF_DROPS);
-set([B.BLACK_HOLE], 1.0, null, 0, []);
+// §109: a Black Hole has no rule (unbreakable: only a Hawking Seed ends it). The seed and §110's Portal Generator:
+set([B.HAWKING_SEED], 2.0, 'pick', 0, SELF_DROPS);
+set([B.PORTAL_GENERATOR], 3.0, 'pick', 0, SELF_DROPS);
 set([B.KILN], 3.0, 'pick', 0, SELF_DROPS);
 set([B.BLOOMERY], 4.0, 'pick', 2, SELF_DROPS);
 set([B.FORGE], 5.0, 'pick', 2, SELF_DROPS);

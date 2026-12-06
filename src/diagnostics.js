@@ -69,6 +69,7 @@ import { durabilityLeft } from './inventory.js';
  *   world) or `?kit=flint_knife,cord:3,stone_axe` (`key` or `key:n`; old names under new ones; unknown keys skipped)
  * @property {boolean|null} circuits  §94.4 screenshot aid: `?circuits=off` starts the world with its circuits switched off
  *   (as the pause menu's Devices row does; `on` → true); anything else → null (the save decides)
+ * @property {boolean|null} shadows   §108.1: `?shadows=on|off` forces the cast shadows on or off (default: on, off in touch mode)
  */
 
 /** @typedef {{ message: string, stack: string }} ErrorInfo */
@@ -113,6 +114,7 @@ export function parseParams(search = defaultSearch()) {
     join: readString(params, 'join'),
     kit: readKitParam(params),
     circuits: readOnOffParam(params, 'circuits'),
+    shadows: readOnOffParam(params, 'shadows'),
   };
 }
 
@@ -185,10 +187,12 @@ function readSoundTestParam(params) {
   return t !== null && t.toLowerCase() === 'sounds';
 }
 
-/** @typedef {'vortex'|'circuits'|'wind'|'wind-rain'|'zombies'|'crowd'|'watcher'|'phantom'|'animals'|'animal-variants'|'animal-close'|'plants'|'fishing'} SceneName */
+/** @typedef {'vortex'|'circuits'|'wind'|'wind-rain'|'zombies'|'crowd'|'watcher'|'phantom'|'animals'|'animal-variants'|'animal-close'|'plants'|'fishing'|'bh-explode'|'bh-implode'|'bh-vortex'|'bh-big'|'bh-charged'|'bh-evaporate'|'bh-pair'|'bh-merge'|'portals'|'portals-closing'|'portal-gun'} SceneName */
 /** Every `?scene=` (DESIGN-circuits §6.7, §101, §104, §69.1, §105, §106). */
 export const SCENE_NAMES = Object.freeze(/** @type {SceneName[]} */ ([
   'vortex', 'circuits', 'wind', 'wind-rain', 'zombies', 'crowd', 'watcher', 'phantom', 'animals', 'animal-variants', 'animal-close', 'plants', 'fishing',
+  // §109: black holes staged in a chosen state; §110: wormholes
+  'bh-explode', 'bh-implode', 'bh-vortex', 'bh-big', 'bh-charged', 'bh-evaporate', 'bh-pair', 'bh-merge', 'portals', 'portals-closing', 'portal-gun',
 ]));
 
 /**

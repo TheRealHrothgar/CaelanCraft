@@ -19,7 +19,9 @@ import { COMPASS_KEY } from '../../src/compass.js';
 
 const B = BLOCK;
 /** Items the game gives rather than the world (§14.2: the Handbook is in the pack when a survival state begins). */
-const GIVEN = new Set(['handbook']);
+// 'handbook' is given at the start; 'portal_gun' (§110.6) is Creative's and the `give` command's, like the Portal Generator
+// it goes with: it has no recipe, and its use is its own action (Place fires it).
+const GIVEN = new Set(['handbook', 'portal_gun']);
 /** Blocks a generation-2 world generates (§8): terrain, trees of three species, ores, ponds, flora and litter. */
 const NATURAL_BLOCKS = [
   B.STONE, B.DIRT, B.GRASS_BLOCK, B.SAND, B.GRAVEL, B.CLAY, B.SANDSTONE, B.SNOW_BLOCK, B.SNOWY_GRASS, B.ICE,

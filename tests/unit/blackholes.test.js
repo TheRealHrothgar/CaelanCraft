@@ -4,14 +4,23 @@
 import { describe, it, expect } from 'vitest';
 import { BLOCK, BLOCKS, isSolid, isOpaque, isPlaceable, isBreakable, isTargetable } from '../../src/blocks.js';
 import {
-  BLACK_HOLE_PULL_RADIUS, BLACK_HOLE_PULL_STRENGTH, BLACK_HOLE_EAT_RADIUS, BLACK_HOLE_EAT_INTERVAL_S,
-  BLACK_HOLE_MAX_EATS_PER_FRAME, BLACK_HOLE_MAX_EAT_CHUNKS_PER_FRAME, BLACK_HOLE_MAX_TRACKED, CHUNK_SIZE, PLAYER_HEIGHT,
-  SEA_LEVEL, BLACK_HOLE_ARM_S, BLACK_HOLE_FLASH_S, BLACK_HOLE_IMPLODE_S, BLACK_HOLE_SWIRL, BLACK_HOLE_SWIRL_CORE,
+  BLACK_HOLE_EAT_INTERVAL_S, BLACK_HOLE_MAX_EATS_PER_FRAME, BLACK_HOLE_MAX_EAT_CHUNKS_PER_FRAME, BLACK_HOLE_MAX_TRACKED,
+  CHUNK_SIZE, PLAYER_HEIGHT, SEA_LEVEL, BLACK_HOLE_ARM_S, BLACK_HOLE_FLASH_S, BLACK_HOLE_IMPLODE_S, BLACK_HOLE_FORM_S,
   BLACK_HOLE_FLASH_INTENSITY, BLACK_HOLE_FLASH_COLOR, BLACK_HOLE_PINCH_DEG, BLACK_HOLE_PINCH_RANGE, BLACK_HOLE_STRETCH_DEG,
+  BLACK_HOLE_EATS_PER_ROUND, BLACK_HOLE_SEED_MASS_T, GROUND_ACCEL, WALK_SPEED, SPRINT_SPEED, FLY_SPEED, FLY_SPRINT_SPEED,
 } from '../../src/config.js';
 import {
-  BlackHoles, EAT_OFFSETS, PHASE, canSwallow, columnHasEdits, holeKey, holeSeed, phaseAt, pullFactor,
+  BlackHoles, EAT_OFFSETS, EAT_DISTANCES, EAT_MAX_RADIUS, PHASE, canSwallow, columnHasEdits, holeKey, holeSeed, phaseAt,
+  pullFactor, eatCount,
 } from '../../src/blackholes.js';
+import {
+  reachRadius, bondiRadius, shadowRadius, tidalRadius, inflowSpeed, swirlSpeed, noReturnRadius,
+} from '../../src/holeField.js';
+import { cohesionOf } from '../../src/holeMemory.js';
+
+/** §109: a seed-mass hole's reach (where its flow ends) and the tidal radius of stone round it. */
+const REACH = reachRadius(1);
+const STONE_TIDE = tidalRadius(1, cohesionOf(BLOCK.STONE));
 import { hexToWorld, hexDistance, worldToHex } from '../../src/hex.js';
 import { localIndex, chunkKey } from '../../src/coords.js';
 import { createPlayer, stepPlayer } from '../../src/physics.js';
@@ -26,6 +35,7 @@ const B = BLOCK;
  */
 function fakeWorld(cells = new Map(), loaded = () => true) {
   const holes = new BlackHoles();
+  holes.motion = false; // the tracking, the eating and the effects alone: §109's motion has its own tests (holePhysics.test.js)
   /** @type {{ q: number, y: number, r: number, id: number, lazy: boolean }[]} */
   const places = [];
   const world = {
@@ -59,20 +69,20 @@ function vortexAt(world, holes, q, y, r) {
 /** Every eat record without the centre (the v0.5 shape), for compact expectations. */
 const cellsOf = (eaten) => eaten.map(({ q, y, r, id }) => ({ q, y, r, id }));
 
-/** Fill every cell within the eat radius of (0, 10, 0) with `id`. */
-function packBall(cells, id) {
-  for (const [dq, dy, dr] of EAT_OFFSETS) cells.set(holeKey(dq, 10 + dy, dr), id);
+/** Fill every cell within `radius` (default: as far as any hole ever reaches) of (q0, 10, r0) with `id`. */
+function packBall(cells, id, radius = EAT_MAX_RADIUS, q0 = 0, r0 = 0) {
+  for (const [dq, dy, dr] of EAT_OFFSETS.slice(0, eatCount(radius))) cells.set(holeKey(q0 + dq, 10 + dy, r0 + dr), id);
 }
 
 describe('black_hole block', () => {
-  it('is breakable and targetable but not solid, so the player can fall in; not placeable (DESIGN-circuits §1.1)', () => {
+  it('is targetable but not solid, so the player can fall in; not placeable (DESIGN-circuits §1.1) and (§109) not breakable', () => {
     const d = BLOCKS[B.BLACK_HOLE];
     expect(d.name).toBe('black_hole');
     expect(d.displayName).toBe('Black Hole');
     expect(isSolid(B.BLACK_HOLE)).toBe(false);
     expect(isOpaque(B.BLACK_HOLE)).toBe(false);
     expect(isPlaceable(B.BLACK_HOLE)).toBe(false); // the picker gives the dormant Collapsar Charge instead
-    expect(isBreakable(B.BLACK_HOLE)).toBe(true);
+    expect(isBreakable(B.BLACK_HOLE)).toBe(false); // §109: only a Hawking Seed ends it
     expect(isTargetable(B.BLACK_HOLE)).toBe(true);
   });
 });
@@ -85,7 +95,7 @@ describe('canSwallow', () => {
 });
 
 describe('EAT_OFFSETS', () => {
-  it('covers the ball of radius BLACK_HOLE_EAT_RADIUS nearest-first, without the centre or duplicates', () => {
+  it('covers the ball of radius EAT_MAX_RADIUS (the widest tidal radius) nearest-first, without the centre or duplicates', () => {
     const seen = new Set();
     let last = 0;
     for (const [dq, dy, dr] of EAT_OFFSETS) {
@@ -93,8 +103,9 @@ describe('EAT_OFFSETS', () => {
       const [ox, oz] = hexToWorld(0, 0);
       const d = Math.hypot(x - ox, dy, z - oz);
       expect(d).toBeGreaterThan(0);
-      expect(d).toBeLessThanOrEqual(BLACK_HOLE_EAT_RADIUS);
+      expect(d).toBeLessThanOrEqual(EAT_MAX_RADIUS);
       expect(d).toBeGreaterThanOrEqual(last - 1e-12);
+      expect(EAT_DISTANCES[seen.size]).toBeCloseTo(d, 5);
       last = d;
       const k = `${dq},${dy},${dr}`;
       expect(seen.has(k)).toBe(false);
@@ -103,6 +114,11 @@ describe('EAT_OFFSETS', () => {
     // The 6 side neighbours and the cells above / below come first (distance 1).
     expect(EAT_OFFSETS.slice(0, 8).every(([dq, dy, dr]) => hexDistance(0, 0, dq, dr) + Math.abs(dy) === 1)).toBe(true);
     expect(Object.isFrozen(EAT_OFFSETS)).toBe(true);
+    // eatCount: how many lie within a radius (they are sorted)
+    expect(eatCount(0.5)).toBe(0);
+    expect(eatCount(1)).toBe(8);
+    expect(eatCount(EAT_MAX_RADIUS)).toBe(EAT_OFFSETS.length);
+    expect(EAT_MAX_RADIUS).toBeCloseTo(tidalRadius(4, 0.5), 9);
   });
 });
 
@@ -196,14 +212,17 @@ describe('BlackHoles tracking', () => {
 });
 
 describe('BlackHoles.pullAt', () => {
-  it('pulls toward the centre with STRENGTH·(1 − d/R)² (radial part unchanged by the swirl), nothing at or beyond R', () => {
+  it('is the flow × GROUND_ACCEL: the inflow toward the centre and the swirl along +θ; nothing at or beyond the reach (§109.1)', () => {
     const h = new BlackHoles();
     h.add(0, 10, 0); // centre (0, 10.5, 0)
     const [ax, ay, az] = h.pullAt(3, 10.5, 0);
-    expect(ax).toBeCloseTo(-BLACK_HOLE_PULL_STRENGTH * (1 - 3 / BLACK_HOLE_PULL_RADIUS) ** 2, 9);
+    expect(ax).toBeCloseTo(-inflowSpeed(1, 3) * GROUND_ACCEL, 9);
     expect(ay).toBeCloseTo(0, 12);
-    expect(Math.abs(az)).toBeGreaterThan(1); // the swirl (see the spiral tests below)
-    expect(h.pullAt(0, 10.5 + BLACK_HOLE_PULL_RADIUS, 0)).toEqual([0, 0, 0]);
+    expect(az).toBeCloseTo(swirlSpeed(1, 3) * GROUND_ACCEL, 9); // +θ at (3, 0) is +Z
+    expect(az).toBeGreaterThan(1);
+    expect(h.flowAt(3, 10.5, 0)).toEqual([ax / GROUND_ACCEL, ay / GROUND_ACCEL, az / GROUND_ACCEL]);
+    expect(h.pullAt(0, 10.5 + REACH, 0)).toEqual([0, 0, 0]);
+    expect(Math.hypot(...h.pullAt(REACH - 0.5, 10.5, 0))).toBeGreaterThan(0);
     expect(h.pullAt(0, 10.5, 0)).toEqual([0, 0, 0]); // exactly at the centre: no direction, no NaN
     const up = h.pullAt(0, 6.5, 0);
     expect(up[1]).toBeGreaterThan(0);
@@ -232,34 +251,58 @@ describe('BlackHoles.pullAt', () => {
 });
 
 describe('BlackHoles.update (swallowing)', () => {
-  it('eats one cell per interval, nearest first, and records the old id', () => {
+  it('eats BLACK_HOLE_EATS_PER_ROUND cells per interval, nearest first, and records the old id', () => {
+    expect(BLACK_HOLE_EATS_PER_ROUND).toBe(2);
+    const cells = new Map();
+    const { holes, world } = fakeWorld(cells);
+    vortexAt(world, holes, 6, 10, 6); // deep inside a chunk: the chunk limit (below) never applies
+    packBall(cells, B.STONE, 3, 6, 6);
+    expect(holes.update(BLACK_HOLE_EAT_INTERVAL_S * 0.5, world)).toEqual([]);
+    const eaten = holes.update(BLACK_HOLE_EAT_INTERVAL_S * 0.5, world);
+    expect(eaten).toHaveLength(2);
+    const [dq, dy, dr] = EAT_OFFSETS[0];
+    const [cx, cz] = hexToWorld(6, 6);
+    expect(eaten[0]).toEqual({ q: 6 + dq, y: 10 + dy, r: 6 + dr, id: B.STONE, cx, cy: 10.5, cz }); // with the eating hole's centre
+    expect(world.getBlock(6 + dq, 10 + dy, 6 + dr)).toBe(B.AIR);
+    expect(cellsOf(eaten)[1]).toEqual({ q: 6 + EAT_OFFSETS[1][0], y: 10 + EAT_OFFSETS[1][1], r: 6 + EAT_OFFSETS[1][2], id: B.STONE });
+    // The next interval eats the next-nearest cells.
+    const [q2, y2, r2] = EAT_OFFSETS[2];
+    expect(holes.update(BLACK_HOLE_EAT_INTERVAL_S, world)[0]).toMatchObject({ q: 6 + q2, y: 10 + y2, r: 6 + r2, id: B.STONE });
+  });
+  it('§109.3: a cell is torn loose only inside the tidal radius of its own material — sand from farther than stone', () => {
     const cells = new Map();
     const { holes, world } = fakeWorld(cells);
     vortexAt(world, holes, 0, 10, 0);
-    packBall(cells, B.STONE);
-    expect(holes.update(BLACK_HOLE_EAT_INTERVAL_S * 0.5, world)).toEqual([]);
-    const eaten = holes.update(BLACK_HOLE_EAT_INTERVAL_S * 0.5, world);
-    expect(eaten).toHaveLength(1);
-    const [dq, dy, dr] = EAT_OFFSETS[0];
-    const [cx, cz] = hexToWorld(0, 0);
-    expect(eaten[0]).toEqual({ q: dq, y: 10 + dy, r: dr, id: B.STONE, cx, cy: 10.5, cz }); // with the eating hole's centre
-    expect(world.getBlock(dq, 10 + dy, dr)).toBe(B.AIR);
-    // The next interval eats the next-nearest cell.
-    const [q2, y2, r2] = EAT_OFFSETS[1];
-    expect(holes.update(BLACK_HOLE_EAT_INTERVAL_S, world)).toMatchObject([{ q: q2, y: 10 + y2, r: r2, id: B.STONE }]);
+    expect(STONE_TIDE).toBeCloseTo(4, 2);
+    expect(tidalRadius(1, cohesionOf(B.SAND))).toBeCloseTo(7.02, 2);
+    world.setBlock(5, 10, 0, B.STONE); // 5 m: stone holds there
+    world.setBlock(-5, 10, 0, B.SAND); // 5 m: sand does not
+    world.setBlock(3, 10, 0, B.STONE); // 3 m: stone goes
+    world.setBlock(8, 10, 0, B.SAND); // 8 m: even sand holds
+    let eaten = [];
+    for (let i = 0; i < 10; i++) eaten = eaten.concat(cellsOf(holes.update(BLACK_HOLE_EAT_INTERVAL_S, world)));
+    expect(eaten).toEqual([{ q: 3, y: 10, r: 0, id: B.STONE }, { q: -5, y: 10, r: 0, id: B.SAND }]);
+    expect(world.getBlock(5, 10, 0)).toBe(B.STONE);
+    expect(world.getBlock(8, 10, 0)).toBe(B.SAND);
+    // a heavier hole reaches farther (∛M): at 2.5 seed masses stone goes from 5.4 m
+    const h = holes.holes.get('0,10,0');
+    h.mass = 2.5 * BLACK_HOLE_SEED_MASS_T;
+    holes._resize(h);
+    expect(cellsOf(holes.update(BLACK_HOLE_EAT_INTERVAL_S, world))).toEqual([{ q: 5, y: 10, r: 0, id: B.STONE }, { q: 8, y: 10, r: 0, id: B.SAND }]);
   });
   it('empties its whole ball, then goes idle; never touches protected cells', () => {
     const cells = new Map();
     const { holes, world } = fakeWorld(cells);
     vortexAt(world, holes, 0, 10, 0);
-    packBall(cells, B.DIRT);
+    packBall(cells, B.DIRT, 3); // well inside earth's tidal radius (5.6 m)
+    const packed = eatCount(3);
     const [pq, py, pr] = EAT_OFFSETS[3];
     cells.set(holeKey(pq, 10 + py, pr), B.BEDROCK);
     cells.set(holeKey(EAT_OFFSETS[4][0], 10 + EAT_OFFSETS[4][1], EAT_OFFSETS[4][2]), B.WATER);
     cells.set(holeKey(EAT_OFFSETS[5][0], 10 + EAT_OFFSETS[5][1], EAT_OFFSETS[5][2]), B.AQUIFER); // §89: never pulled
     let total = 0;
-    for (let i = 0; i < EAT_OFFSETS.length + 10; i++) total += holes.update(BLACK_HOLE_EAT_INTERVAL_S, world).length;
-    expect(total).toBe(EAT_OFFSETS.length - 3);
+    for (let i = 0; i < packed + 10; i++) total += holes.update(BLACK_HOLE_EAT_INTERVAL_S, world).length;
+    expect(total).toBe(packed - 3);
     expect(world.getBlock(pq, 10 + py, pr)).toBe(B.BEDROCK);
     expect([...cells.values()].sort()).toEqual([B.WATER, B.BEDROCK, B.AQUIFER, B.BLACK_HOLE].sort());
     // Idle until new food appears inside the ball.
@@ -326,11 +369,11 @@ describe('BlackHoles.update (swallowing)', () => {
     vortexAt(world, holes, 5, 10, 5);
     for (let i = 0; i < 5; i++) holes.update(dt, world);
     vortexAt(world, holes, 5, 20, 5);
-    for (const y0 of [10, 20]) for (const [dq, dy, dr] of EAT_OFFSETS) cells.set(holeKey(5 + dq, y0 + dy, 5 + dr), B.STONE);
+    for (const y0 of [10, 20]) for (const [dq, dy, dr] of EAT_OFFSETS.slice(0, eatCount(3.5))) cells.set(holeKey(5 + dq, y0 + dy, 5 + dr), B.STONE);
     let framesWithEats = 0;
     for (let i = 0; i < 121; i++) {
       const n = holes.update(dt, world).length;
-      expect([0, 2]).toContain(n); // both eat in the same frame: the chunk is re-meshed once a round, not twice
+      expect([0, 4]).toContain(n); // both eat (two cells each) in the same frame: the chunk is re-meshed once a round, not twice
       if (n > 0) framesWithEats++;
     }
     expect(framesWithEats).toBeGreaterThanOrEqual(9); // ~2 s of rounds every BLACK_HOLE_EAT_INTERVAL_S
@@ -361,13 +404,27 @@ describe('BlackHoles.update (swallowing)', () => {
 });
 
 describe('BlackHoles.swallowing', () => {
-  it('reports the hole whose cell the player overlaps', () => {
+  it('reports the hole whose shadow the body has reached (§109.1: 0.78 m for a seed mass), or whose cell it overlaps', () => {
     const h = new BlackHoles();
     h.add(0, 10, 0);
     const [x, z] = hexToWorld(0, 0);
+    const b = shadowRadius(1);
+    expect(b).toBeCloseTo(0.7794, 3);
     expect(h.swallowing(createPlayer(x, 9.2, z))?.key).toBe('0,10,0');
     expect(h.swallowing(createPlayer(x + 3, 10, z))).toBeNull();
-    expect(h.swallowing(createPlayer(x, 11, z))).toBeNull();
+    expect(h.swallowing(createPlayer(x, 10.5 + b - 0.05, z))?.key).toBe('0,10,0'); // feet just inside the shadow from above
+    expect(h.swallowing(createPlayer(x, 10.5 + b + 0.05, z))).toBeNull();
+    const reach = b + 0.28; // the body's radius (PLAYER_WIDTH / 2)
+    expect(h.swallowing(createPlayer(x + reach - 0.05, 10, z))?.key).toBe('0,10,0');
+    expect(h.swallowing(createPlayer(x + reach + 0.05, 10, z))).toBeNull();
+    // a heavier hole's shadow is wider in proportion (Schwarzschild); a point (a loose item) is tested the same way
+    const hole = h.holes.get('0,10,0');
+    hole.mass = 3 * BLACK_HOLE_SEED_MASS_T;
+    h._resize(hole);
+    expect(hole.rh).toBeCloseTo(3 * b, 9);
+    expect(h.swallowing(createPlayer(x + 2.4, 10, z))?.key).toBe('0,10,0');
+    expect(h.swallowingPoint(x + 2.2, 10.5, z)?.key).toBe('0,10,0');
+    expect(h.swallowingPoint(x + 2.5, 10.5, z)).toBeNull();
   });
 });
 
@@ -378,6 +435,7 @@ describe('BlackHoles.respawnPoint', () => {
     const w = new World({ worldGen: flatWorldGen(70), renderDistance: 3 });
     for (let i = 0; i < 40; i++) w.update(0, 0, 1e9);
     const holes = new BlackHoles();
+    holes.motion = false;
     w.onBlockChange = (q, y, r, prev, next) => holes.onBlockChange(q, y, r, prev, next);
     const view = {
       getBlock: w.getBlock,
@@ -388,14 +446,14 @@ describe('BlackHoles.respawnPoint', () => {
     };
     return { w, holes, view, spawn: w.findSpawn() };
   }
-  /** Feet position → distance from the body middle to the nearest hole. */
-  const clearance = (holes, [x, y, z]) => holes.nearestDistance(x, y + PLAYER_HEIGHT / 2, z);
+  /** Feet position → how far the body middle is outside every hole's reach (§109: negative inside a flow). */
+  const clearance = (holes, [x, y, z]) => holes.clearance(x, y + PLAYER_HEIGHT / 2, z);
 
   it('is World.findSpawn() itself while no hole can reach it', () => {
     const { holes, view, spawn } = flatWorld();
     expect(spawn).toEqual([0, 71, 0]);
     expect(holes.respawnPoint(spawn, view)).toEqual(spawn);
-    holes.add(30, 71, 0);
+    holes.add(30, 71, 0); // 30 m away: its flow ends at 25
     expect(holes.respawnPoint(spawn, view)).toEqual(spawn);
   });
   it('a hole in the spawn cell: the nearest place to stand out of every pull, where a player standing still is safe', () => {
@@ -403,9 +461,9 @@ describe('BlackHoles.respawnPoint', () => {
     w.setBlock(0, 71, 0, B.BLACK_HOLE); // `setblock ~ ~ ~ black_hole` at spawn
     w.setBlock(0, 70, 2, B.BLACK_HOLE); // and one in the ground next to it
     const at = holes.respawnPoint(spawn, view);
-    expect(clearance(holes, at)).toBeGreaterThanOrEqual(BLACK_HOLE_PULL_RADIUS);
+    expect(clearance(holes, at)).toBeGreaterThanOrEqual(0);
     expect(at[1]).toBe(71);
-    expect(Math.hypot(at[0], at[2])).toBeLessThan(BLACK_HOLE_PULL_RADIUS + 3); // nearest ring out of reach, not far away
+    expect(Math.hypot(at[0], at[2])).toBeLessThan(REACH + 4); // nearest ring out of reach, not far away
     expect(holes.pullAt(at[0], at[1] + PLAYER_HEIGHT / 2, at[2])).toEqual([0, 0, 0]);
     // 20 s standing there while both holes eat their neighbourhoods: never swallowed, never moved.
     const p = createPlayer(...at);
@@ -431,7 +489,7 @@ describe('BlackHoles.respawnPoint', () => {
     for (let y = 60; y <= 76; y++) w.setBlock(0, y, 0, B.AIR);
     w.setBlock(0, 58, 0, B.BLACK_HOLE);
     const dry = holes.respawnPoint(spawn, view);
-    expect(clearance(holes, dry)).toBeGreaterThanOrEqual(BLACK_HOLE_PULL_RADIUS);
+    expect(clearance(holes, dry)).toBeGreaterThanOrEqual(0);
     expect(dry[1]).toBe(71);
   });
   it('searches upward from the natural ground: a house over spawn keeps you inside it; a roof, sky platform or canopy never lifts you', () => {
@@ -462,7 +520,7 @@ describe('BlackHoles.respawnPoint', () => {
       w.setBlock(0, 71, 0, B.BLACK_HOLE);
       const at = holes.respawnPoint(spawn, view);
       expect(at[1], name).toBe(71);
-      expect(clearance(holes, at)).toBeGreaterThanOrEqual(BLACK_HOLE_PULL_RADIUS);
+      expect(clearance(holes, at)).toBeGreaterThanOrEqual(0);
     }
   });
   it('climbs one-cell gaps but never over a taken or dug-out ground spot to a floor high above it', () => {
@@ -498,7 +556,7 @@ describe('BlackHoles.respawnPoint', () => {
     expect(q).toBeLessThanOrEqual(0);
     expect(r).toBeLessThanOrEqual(-20);
     expect(at[1]).toBe(71);
-    expect(clearance(holes, at)).toBeGreaterThanOrEqual(BLACK_HOLE_PULL_RADIUS);
+    expect(clearance(holes, at)).toBeGreaterThanOrEqual(0);
   });
   it('nothing out of reach → the place farthest from every hole; no place to stand at all → the spawn unchanged', () => {
     const holes = new BlackHoles();
@@ -525,59 +583,64 @@ describe('BlackHoles.respawnPoint', () => {
   });
 });
 
-describe('escaping a black hole (pull drift is pull / GROUND_ACCEL in every mode, §12; the swirl, DESIGN-circuits §2.5)', () => {
+describe('escaping a black hole (§109.1: a mover of top speed v cannot leave from inside 2ΓM/v²)', () => {
   /**
-   * A hole sitting on a one-cell-thick stone floor (y = 9, void below) that it eats; the player starts `d` units east
-   * and moves in `mode` for 6 s at frame time `dt`, in main's order (pull, physics, swallow check, eat). With `aim` it
-   * steers straight away from the hole every frame (yaw = atan2(−(x − cx), −(z − cz))); without it it keeps heading east.
+   * A seed-mass hole sitting on a stone floor; the player starts `d` units east and moves in `mode` for
+   * `seconds` at frame time `dt`, in main's order (pull, physics, swallow check), steering straight away from the hole
+   * every frame (yaw = atan2(−(x − cx), −(z − cz))) unless `mode` is 'still'.
    * @returns {boolean} true when swallowed
    */
-  function swallowed(mode, d, dt, aim) {
-    const eaten = new Set();
-    const getBlock = (q, y, r) => (y === 9 && !eaten.has(holeKey(q, y, r)) ? B.STONE : B.AIR);
+  function swallowed(mode, d, dt, seconds = 12) {
+    // a flyer has no floor (landing would end the flight) and starts level with the hole's centre
+    const getBlock = (_q, y) => (mode !== 'fly' && y <= 9 ? B.STONE : B.AIR);
     const holes = new BlackHoles();
     holes.add(0, 10, 0);
-    const world = { getBlock, setBlock: (q, y, r) => (eaten.add(holeKey(q, y, r)), true), isLoaded: () => true };
     const [cx, cz] = hexToWorld(0, 0);
-    const p = createPlayer(cx + d, 10, cz);
+    const p = createPlayer(cx + d, mode === 'fly' ? 10.5 - PLAYER_HEIGHT / 2 : 10, cz);
     p.flying = mode === 'fly';
-    const input = { forward: mode === 'still' ? 0 : 1, strafe: 0, jump: mode === 'hop', sneak: false, sprint: mode === 'sprint', yaw: -Math.PI / 2 };
+    const input = { forward: mode === 'still' ? 0 : 1, strafe: 0, jump: false, sneak: false, sprint: mode === 'sprint', yaw: -Math.PI / 2 };
     const pull = [0, 0, 0];
-    for (let i = 0; i < Math.round(6 / dt); i++) {
-      if (aim) input.yaw = Math.atan2(-(p.x - cx), -(p.z - cz));
+    for (let i = 0; i < Math.round(seconds / dt); i++) {
+      input.yaw = Math.atan2(-(p.x - cx), -(p.z - cz));
       holes.pullAt(p.x, p.y + PLAYER_HEIGHT / 2, p.z, pull);
       stepPlayer(p, { ...input, pullX: pull[0], pullY: pull[1], pullZ: pull[2] }, getBlock, dt);
       if (holes.swallowing(p)) return true;
-      holes.update(dt, world);
+      if (Math.hypot(p.x - cx, p.z - cz) > REACH) return false; // out of its flow altogether
     }
     return false;
   }
+  it('the no-return radii of a seed mass: 9.3 m on foot, 5.5 m sprinting, 1.5 m flying, 0.37 m in a sprinting flight', () => {
+    expect(noReturnRadius(1, WALK_SPEED)).toBeCloseTo(9.27, 2);
+    expect(noReturnRadius(1, SPRINT_SPEED)).toBeCloseTo(5.49, 2);
+    expect(noReturnRadius(1, FLY_SPEED)).toBeCloseTo(1.48, 2);
+    expect(noReturnRadius(1, FLY_SPRINT_SPEED)).toBeCloseTo(0.37, 2);
+    expect(noReturnRadius(2, WALK_SPEED)).toBeCloseTo(2 * noReturnRadius(1, WALK_SPEED), 9); // ∝ M
+    expect(bondiRadius(1)).toBeCloseTo(9.35, 2);
+  });
   for (const hz of [30, 60, 144]) {
-    it(`at ${hz} Hz: steering straight away escapes from 1.5 units in every mode; standing still does not`, () => {
-      for (const mode of ['walk', 'hop', 'sprint', 'fly']) expect(swallowed(mode, 1.5, 1 / hz, true), mode).toBe(false);
-      expect(swallowed('still', 6, 1 / hz, false)).toBe(true);
-    });
-    it(`at ${hz} Hz: on a fixed heading the swirl carries you back in from 1.5 units; every mode escapes from 3`, () => {
-      expect(swallowed('walk', 1.5, 1 / hz, false)).toBe(true);
-      expect(swallowed('walk', 2.5, 1 / hz, false)).toBe(true); // walking is caught from up to 2.5 units
-      for (const mode of ['walk', 'hop', 'sprint', 'fly']) expect(swallowed(mode, 3, 1 / hz, false), mode).toBe(false);
+    it(`at ${hz} Hz: every mode escapes from outside its no-return radius and never from inside it; standing still never does`, () => {
+      for (const [mode, speed] of [['walk', WALK_SPEED], ['sprint', SPRINT_SPEED], ['fly', FLY_SPEED]]) {
+        const r = noReturnRadius(1, speed);
+        expect(swallowed(mode, r * 1.25 + 0.3, 1 / hz), `${mode} from outside`).toBe(false);
+        expect(swallowed(mode, r * 0.75, 1 / hz), `${mode} from inside`).toBe(true);
+      }
+      expect(swallowed('still', 12, 1 / hz, 40)).toBe(true);
     });
   }
 });
 
-describe('pullAt: the spiral (DESIGN-circuits §2.5)', () => {
-  const R = BLACK_HOLE_PULL_RADIUS;
-  /** Radial (toward the centre) and tangential (+θ) parts of the pull at a point, about hole (0, 10, 0). */
+describe('pullAt: the flow (§109.1)', () => {
+  /** Radial (toward the centre) and tangential (+θ) parts of the flow at a point, about hole (0, 10, 0). */
   function parts(h, x, y, z) {
     const [cx, cz] = hexToWorld(0, 0);
-    const [ax, ay, az] = h.pullAt(x, y, z);
+    const [ax, ay, az] = h.flowAt(x, y, z);
     const vx = x - cx;
     const vy = y - 10.5;
     const vz = z - cz;
     const d = Math.hypot(vx, vy, vz);
     const rho = Math.hypot(vx, vz);
     const radial = -(ax * vx + ay * vy + az * vz) / d;
-    // The pull minus its radial part, projected on +θ = (−vz, 0, vx)/ρ.
+    // The flow minus its radial part, projected on +θ = (−vz, 0, vx)/ρ.
     const tx = ax + (radial * vx) / d;
     const ty = ay + (radial * vy) / d;
     const tz = az + (radial * vz) / d;
@@ -585,55 +648,58 @@ describe('pullAt: the spiral (DESIGN-circuits §2.5)', () => {
     const off = Math.hypot(tx, ty, tz) - Math.abs(tangent); // anything neither radial nor along +θ
     return { radial, tangent, off, d, rho };
   }
-  it('the radial part is unchanged; the swirl is SWIRL·g·min(1, ρ/1.5), perpendicular, in the +θ sense', () => {
+  it('the inflow is radial, the swirl is swirlSpeed·ρ/d, perpendicular, in the +θ sense', () => {
     const h = new BlackHoles();
     h.add(0, 10, 0);
-    for (const [x, y, z] of [[3, 10.5, 0], [0, 10.5, -2.2], [-0.8, 11.3, 0.6], [5, 8, 4], [0.2, 10.5, 0.1], [1, 13, -1]]) {
+    for (const [x, y, z] of [[3, 10.5, 0], [0, 10.5, -2.2], [-0.8, 11.3, 0.6], [5, 8, 4], [0.2, 10.5, 0.1], [1, 13, -1], [14, 12, -9]]) {
       const { radial, tangent, off, d, rho } = parts(h, x, y, z);
-      const g = BLACK_HOLE_PULL_STRENGTH * (1 - d / R) ** 2;
-      expect(radial).toBeCloseTo(g, 9);
-      expect(tangent).toBeCloseTo(BLACK_HOLE_SWIRL * g * Math.min(1, rho / BLACK_HOLE_SWIRL_CORE), 9);
-      expect(tangent).toBeGreaterThan(0); // +θ: counter-clockwise from +X toward +Z, like the disk and the particles
+      expect(radial).toBeCloseTo(inflowSpeed(1, d), 9);
+      expect(tangent).toBeCloseTo((swirlSpeed(1, d) * rho) / d, 9);
+      expect(tangent).toBeGreaterThanOrEqual(0); // +θ: counter-clockwise from +X toward +Z, like the disk and the particles
       expect(Math.abs(off)).toBeLessThan(1e-9);
     }
     // Straight above the centre there is no swirl (no direction), and nothing is NaN.
-    const above = h.pullAt(0, 13, 0);
-    expect(above[0]).toBe(0);
-    expect(above[2]).toBe(0);
+    const above = h.flowAt(0, 13, 0);
+    expect(above[0]).toBeCloseTo(0, 12);
+    expect(above[2]).toBeCloseTo(0, 12);
     expect(above[1]).toBeLessThan(0);
   });
-  it('the swirl fades inside BLACK_HOLE_SWIRL_CORE, so the last plunge is straight', () => {
+  it('the pull overpowers the turning: no swirl inside the disk’s inner edge, ε/√2 of the inflow inside the Bondi radius, more than the inflow far out', () => {
     const h = new BlackHoles();
     h.add(0, 10, 0);
-    const far = parts(h, 2, 10.5, 0);
-    const near = parts(h, 0.5, 10.5, 0);
-    expect(far.tangent / far.radial).toBeCloseTo(BLACK_HOLE_SWIRL, 9);
-    expect(near.tangent / near.radial).toBeCloseTo(BLACK_HOLE_SWIRL * (0.5 / BLACK_HOLE_SWIRL_CORE), 9);
+    expect(parts(h, 0.8, 10.5, 0).tangent).toBe(0); // inside 3·r_s = 0.9 m: the plunge
+    const mid = parts(h, 4, 10.5, 0);
+    expect(mid.tangent / mid.radial).toBeCloseTo(0.8 / Math.SQRT2, 9);
+    const far = parts(h, 20, 10.5, 0);
+    expect(far.tangent / far.radial).toBeGreaterThan(1);
   });
-  it('strength by phase: 0 for an arming charge and in FLASH, s² in IMPLODE, 1 in VORTEX; 0 when switched off', () => {
+  it('by phase: nothing while arming, the blast outward in FLASH, the mass assembled so far in IMPLODE, all of it in VORTEX; nothing when switched off', () => {
     const { holes, world } = fakeWorld();
     world.cells.set(holeKey(0, 10, 0), B.COLLAPSAR_CHARGE);
-    const g = BLACK_HOLE_PULL_STRENGTH * (1 - 3 / R) ** 2;
-    const radial = () => -holes.pullAt(3, 10.5, 0)[0];
+    const radial = () => -holes.flowAt(3, 10.5, 0)[0];
     expect(holes.activate(0, 10, 0, world).ok).toBe(true);
     expect(radial()).toBeCloseTo(0, 12); // ARM: still a charge
     holes.update(BLACK_HOLE_ARM_S, world);
     expect(holes.holes.get('0,10,0').phase).toBe(PHASE.FLASH);
-    expect(radial()).toBeCloseTo(0, 12);
-    holes.update(BLACK_HOLE_FLASH_S, world);
+    expect(radial()).toBeCloseTo(0, 12); // the fireball has not reached 3 m yet
+    holes.update(BLACK_HOLE_FLASH_S / 2, world);
+    // Sedov–Taylor: inside the fireball (7.6 m at half time) the medium flows outward at (2/5)·r/t
+    expect(radial()).toBeCloseTo(-(0.4 * 3) / (BLACK_HOLE_FLASH_S / 2), 9);
+    expect(-holes.flowAt(9, 10.5, 0)[0]).toBeCloseTo(0, 12); // outside it: nothing yet
+    holes.update(BLACK_HOLE_FLASH_S / 2, world);
     expect(holes.holes.get('0,10,0').phase).toBe(PHASE.IMPLODE);
     for (const s of [0.25, 0.5, 0.75]) {
       holes.update(0.25 * BLACK_HOLE_IMPLODE_S, world);
       expect(holes.holes.get('0,10,0').s).toBeCloseTo(s, 9);
-      expect(radial()).toBeCloseTo(g * s * s, 9);
+      expect(radial()).toBeCloseTo(inflowSpeed(s * s, 3), 9);
     }
     holes.update(0.25 * BLACK_HOLE_IMPLODE_S, world);
     expect(holes.holes.get('0,10,0').phase).toBe(PHASE.VORTEX);
-    expect(radial()).toBeCloseTo(g, 9);
+    expect(radial()).toBeCloseTo(inflowSpeed(1, 3), 9);
     holes.setEnabled(false);
     expect(holes.pullAt(3, 10.5, 0)).toEqual([0, 0, 0]);
   });
-  it('a body standing still spirals in on the real stepPlayer: its angle only grows, ≥ 2.4 rad from ρ 8 to 1.5, then it is swallowed', () => {
+  it('a body standing still spirals in on the real stepPlayer: its angle only grows, ≥ 0.8 rad from ρ 8 to 1.5, then it is swallowed', () => {
     const groundY = 10;
     const getBlock = (_q, y) => (y < groundY ? B.STONE : B.AIR);
     for (const hz of [30, 60, 144]) {
@@ -664,14 +730,15 @@ describe('pullAt: the spiral (DESIGN-circuits §2.5)', () => {
         if (at15 === null && Math.hypot(p.x - cx, p.z - cz) <= 1.5) at15 = theta;
       }
       expect(swallowedAt, `${hz} Hz`).toBeGreaterThan(0);
-      expect(at15, `${hz} Hz`).toBeGreaterThanOrEqual(2.4); // more than a third of a turn: a visible spiral
+      expect(at15, `${hz} Hz`).toBeGreaterThanOrEqual(0.8); // (ε/√2)·ln(8/1.5) ≈ 0.95 rad: a visible spiral
     }
   });
 });
 
 describe('phases (DESIGN-circuits §2.3)', () => {
-  it('phaseAt: ARM 0–0.4, FLASH –0.7, IMPLODE –1.9, then VORTEX with its 0.25 s forming flare; Infinity is a settled vortex', () => {
-    expect(PHASE).toEqual({ ARM: 0, FLASH: 1, IMPLODE: 2, VORTEX: 3 });
+  it('phaseAt: ARM 0–0.4, FLASH –1.3, IMPLODE –2.9, then VORTEX with its 1.2 s forming flare; Infinity is a settled vortex', () => {
+    expect(PHASE).toEqual({ ARM: 0, FLASH: 1, IMPLODE: 2, VORTEX: 3, EVAPORATE: 4, BURST: 5 });
+    expect([BLACK_HOLE_ARM_S, BLACK_HOLE_FLASH_S, BLACK_HOLE_IMPLODE_S, BLACK_HOLE_FORM_S]).toEqual([0.4, 0.9, 1.6, 1.2]);
     expect(Object.isFrozen(PHASE)).toBe(true);
     const at = (age) => phaseAt(age, [0, 0]);
     expect(at(0)).toEqual([PHASE.ARM, 0]);
@@ -682,10 +749,10 @@ describe('phases (DESIGN-circuits §2.3)', () => {
     const vortexAge = BLACK_HOLE_ARM_S + BLACK_HOLE_FLASH_S + BLACK_HOLE_IMPLODE_S;
     expect(at(vortexAge - 0.01)[0]).toBe(PHASE.IMPLODE);
     expect(at(vortexAge)).toEqual([PHASE.VORTEX, 0]);
-    expect(at(vortexAge + 0.125)[1]).toBeCloseTo(0.5, 9);
+    expect(at(vortexAge + BLACK_HOLE_FORM_S / 2)[1]).toBeCloseTo(0.5, 9);
     expect(at(vortexAge + 5)).toEqual([PHASE.VORTEX, 1]);
     expect(at(Infinity)).toEqual([PHASE.VORTEX, 1]);
-    expect([pullFactor(PHASE.ARM, 0.5), pullFactor(PHASE.FLASH, 0.5), pullFactor(PHASE.IMPLODE, 0.5), pullFactor(PHASE.VORTEX, 0)]).toEqual([0, 0, 0.25, 1]);
+    expect([pullFactor(PHASE.ARM, 0.5), pullFactor(PHASE.FLASH, 0.5), pullFactor(PHASE.IMPLODE, 0.5), pullFactor(PHASE.VORTEX, 0), pullFactor(PHASE.EVAPORATE, 0.3)]).toEqual([0, 0, 0.25, 1, 1]);
   });
   it('add() defaults to VORTEX (no flash, at once: survival’s pig and zombie tests rely on it); loadFromEdits gives VORTEX', () => {
     const h = new BlackHoles();
@@ -729,29 +796,37 @@ describe('phases (DESIGN-circuits §2.3)', () => {
     expect(holes.drainEvents().map((e) => e.type)).toEqual(['implode', 'formed']);
     expect(holes.holes.get('0,10,0').phase).toBe(PHASE.VORTEX);
   });
-  it('eating and swallowing happen only in VORTEX', () => {
+  it('nothing is eaten in the explosion; the implosion tears cells in three times as fast; swallowing happens only in VORTEX', () => {
     const cells = new Map();
     const { holes, world } = fakeWorld(cells);
-    world.setBlock(0, 10, 0, B.BLACK_HOLE); // FLASH
-    packBall(cells, B.STONE);
-    const [x, z] = hexToWorld(0, 0);
+    world.setBlock(6, 10, 6, B.BLACK_HOLE); // FLASH; deep inside a chunk, so the chunk limit never holds an eat back
+    packBall(cells, B.STONE, 3.5, 6, 6);
+    const [x, z] = hexToWorld(6, 6);
     const inside = createPlayer(x, 9.6, z);
-    const formingFor = BLACK_HOLE_FLASH_S + BLACK_HOLE_IMPLODE_S;
     const dt = 1 / 60;
     let t = 0;
-    let eatenWhileForming = 0;
-    while (t + dt < formingFor - 1e-6) {
-      eatenWhileForming += holes.update(dt, world).length;
+    let eatenInFlash = 0;
+    while (t + dt < BLACK_HOLE_FLASH_S - 1e-6) {
+      eatenInFlash += holes.update(dt, world).length;
       expect(holes.swallowing(inside)).toBeNull();
       t += dt;
     }
-    expect(eatenWhileForming).toBe(0);
-    expect(holes.holes.get('0,10,0').phase).toBe(PHASE.IMPLODE);
+    expect(eatenInFlash).toBe(0);
+    let eatenImploding = 0;
+    while (t + dt < BLACK_HOLE_FLASH_S + BLACK_HOLE_IMPLODE_S - 1e-6) {
+      const n = holes.update(dt, world).length;
+      expect([0, 3 * BLACK_HOLE_EATS_PER_ROUND]).toContain(n);
+      eatenImploding += n;
+      expect(holes.swallowing(inside)).toBeNull();
+      t += dt;
+    }
+    expect(eatenImploding).toBeGreaterThanOrEqual(36); // 7–8 rounds of 6
+    expect(holes.holes.get('6,10,6').phase).toBe(PHASE.IMPLODE);
     let eaten = 0;
     for (let i = 0; i < 60; i++) eaten += holes.update(dt, world).length;
-    expect(holes.holes.get('0,10,0').phase).toBe(PHASE.VORTEX);
+    expect(holes.holes.get('6,10,6').phase).toBe(PHASE.VORTEX);
     expect(eaten).toBeGreaterThan(0);
-    expect(holes.swallowing(inside)?.key).toBe('0,10,0');
+    expect(holes.swallowing(inside)?.key).toBe('6,10,6');
   });
 });
 
@@ -874,16 +949,16 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     world.cells.set(holeKey(2, 10, -3), B.COLLAPSAR_CHARGE);
     holes.activate(2, 10, -3, world);
     const types = [];
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 260; i++) {
       holes.update(1 / 60, world);
       for (const e of holes.drainEvents()) types.push(e.type);
     }
     expect(types).toEqual(['arm', 'flash', 'implode', 'formed']);
     expect(holes.busy).toBe(false);
-    world.setBlock(2, 10, -3, B.AIR); // a left click on the core
+    world.setBlock(2, 10, -3, B.AIR); // `setblock … air` (§109: a hand cannot break it)
     const [e] = holes.drainEvents();
     const [cx, cz] = hexToWorld(2, -3);
-    expect(e).toEqual({ type: 'collapsed', q: 2, y: 10, r: -3, cx, cy: 10.5, cz });
+    expect(e).toEqual({ type: 'collapsed', q: 2, y: 10, r: -3, cx, cy: 10.5, cz, mass: BLACK_HOLE_SEED_MASS_T, size: 1 });
     expect(holes.size).toBe(0);
     // drainEvents appends to `out` and empties the queue.
     const out = ['x'];
@@ -907,7 +982,7 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     holes.flash(out);
     const [cx, cz] = hexToWorld(4, 1);
     expect(out).toEqual({ x: cx, y: 12.5, z: cz, intensity: BLACK_HOLE_FLASH_INTENSITY, color: BLACK_HOLE_FLASH_COLOR });
-    expect(BLACK_HOLE_FLASH_INTENSITY).toBe(220);
+    expect(BLACK_HOLE_FLASH_INTENSITY).toBe(900);
     holes.update(BLACK_HOLE_FLASH_S / 2, world);
     expect(holes.flash(out).intensity).toBeCloseTo(BLACK_HOLE_FLASH_INTENSITY * 0.25, 9);
     // A second hole whose flash just began is brighter.
@@ -916,7 +991,7 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     holes.update(BLACK_HOLE_FLASH_S, world);
     expect(holes.flash(out).intensity).toBe(0);
   });
-  it('cameraFx: the IMPLODE pinch −8°·(1 − d/24)·sin(πs) and its shake, then the stretch inside the pull radius', () => {
+  it('cameraFx: the IMPLODE pinch −8°·(1 − d/24)·sin(πs) and its shake, then the stretch inside the Bondi radius', () => {
     const { holes, world } = fakeWorld();
     world.setBlock(0, 10, 0, B.BLACK_HOLE);
     holes.update(BLACK_HOLE_FLASH_S + BLACK_HOLE_IMPLODE_S / 2, world); // IMPLODE, s = 0.5
@@ -933,9 +1008,9 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     expect(holes.cameraFx(6, 10.5, 0).sx).not.toBeCloseTo(a, 3);
     holes.update(BLACK_HOLE_IMPLODE_S, world); // VORTEX
     const st = holes.cameraFx(4, 10.5, 0);
-    expect(st.fov).toBeCloseTo(BLACK_HOLE_STRETCH_DEG * (1 - 4 / BLACK_HOLE_PULL_RADIUS) ** 2, 9);
+    expect(st.fov).toBeCloseTo(BLACK_HOLE_STRETCH_DEG * (1 - 4 / bondiRadius(1)) ** 2, 9);
     expect([st.sx, st.sy, st.sz]).toEqual([0, 0, 0]);
-    expect(holes.cameraFx(BLACK_HOLE_PULL_RADIUS + 0.5, 10.5, 0).fov).toBe(0);
+    expect(holes.cameraFx(bondiRadius(1) + 0.5, 10.5, 0).fov).toBe(0);
     holes.setEnabled(false);
     expect(holes.cameraFx(4, 10.5, 0).fov).toBe(0);
   });
@@ -951,6 +1026,7 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     expect(h0.vortexViews(0, 0, 0, 64, 4, 8)).toEqual([]);
     // Bring the tracked ones near: a fresh tracker with a mix.
     const t = new BlackHoles();
+    t.motion = false;
     const w2 = fakeWorld().world;
     for (const q of [3, -9, 14, 30]) t.add(q, 10, 0);
     w2.cells.set(holeKey(-5, 10, 0), B.COLLAPSAR_CHARGE);
@@ -999,7 +1075,7 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     h.remove(4, 10, 0);
     expect(h.vortexViews(0, 10.5, 0, 64, 4, 8, out)).toHaveLength(1);
   });
-  it('renderItems: the charge copy from FLASH start through IMPLODE for a charge-made hole (swelling, then crumpling)', () => {
+  it('renderItems: the charge copy swells over the first 12 % of FLASH for a charge-made hole, then is gone in the fireball', () => {
     const { holes, world } = fakeWorld();
     world.cells.set(holeKey(0, 10, 0), B.COLLAPSAR_CHARGE);
     world.cells.set(holeKey(8, 10, 0), B.STONE);
@@ -1010,9 +1086,9 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     expect(items).toEqual([]); // ARM: the charge is still a block
     holes.update(BLACK_HOLE_ARM_S, world);
     world.setBlock(8, 10, 0, B.BLACK_HOLE); // a setblock hole: no copy
-    const dt = 1 / 60;
+    const dt = 1 / 120;
     const frames = [];
-    for (let t = 0; t < BLACK_HOLE_FLASH_S + BLACK_HOLE_IMPLODE_S + 0.2; t += dt) {
+    for (let t = 0; t < BLACK_HOLE_FLASH_S + 0.3; t += dt) {
       items.length = 0;
       holes.renderItems(push);
       const h = holes.holes.get('0,10,0');
@@ -1021,30 +1097,16 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     }
     const [cx, cz] = hexToWorld(0, 0);
     for (const f of frames) {
-      for (const it of f.items) {
-        expect(it).toMatchObject({ id: B.COLLAPSAR_CHARGE, x: cx, y: 10.5, z: cz });
-        expect(it.scale).toBeGreaterThan(0);
-      }
-      if (f.phase === PHASE.FLASH) {
+      if (f.phase === PHASE.FLASH && f.s < 0.12) {
         expect(f.items).toHaveLength(1);
-        expect(f.items[0].scale).toBeCloseTo(1 + 0.1 * Math.sin(Math.PI * f.s), 9);
-        expect(f.items[0].scale).toBeGreaterThanOrEqual(1);
-      } else if (f.phase === PHASE.IMPLODE) {
-        const scale = 1 - f.s / 0.7;
-        if (scale > 0.01) {
-          expect(f.items).toHaveLength(1);
-          expect(f.items[0].scale).toBeCloseTo(scale, 9);
-          expect(f.items[0].ry).toBeCloseTo(14 * f.s * f.s, 9);
-          expect(f.items[0].rx).toBeCloseTo(0.6 * Math.min(1, f.s / 0.7), 9);
-        } else {
-          expect(f.items).toHaveLength(0);
-        }
+        expect(f.items[0]).toMatchObject({ id: B.COLLAPSAR_CHARGE, x: cx, y: 10.5, z: cz, rx: 0, ry: 0, rz: 0 });
+        expect(f.items[0].scale).toBeCloseTo(1 + 0.8 * (f.s / 0.12), 9);
       } else {
         expect(f.items).toHaveLength(0);
       }
     }
-    expect(frames.filter((f) => f.phase === PHASE.FLASH).length).toBeGreaterThan(10);
-    expect(frames.some((f) => f.phase === PHASE.IMPLODE && f.items.length === 0)).toBe(true);
+    expect(frames.filter((f) => f.items.length === 1).length).toBeGreaterThan(8);
+    expect(frames.some((f) => f.phase === PHASE.IMPLODE)).toBe(true);
   });
   it('status() and list() strings', () => {
     const { holes, world } = fakeWorld();
@@ -1060,9 +1122,9 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     holes.update(BLACK_HOLE_FLASH_S, world);
     const [x, z] = hexToWorld(0, 0);
     expect(holes.list(x, 20.5, z)).toEqual([
-      '(0, 20, 0) · imploding · 0 m',
-      `(3, 20, -4) · vortex · ${Math.round(Math.hypot(hexToWorld(3, -4)[0] - x, hexToWorld(3, -4)[1] - z))} m`,
-      '(30, 20, 0) · vortex · 30 m',
+      '(0, 20, 0) · imploding · 100 kt · 0 m',
+      `(3, 20, -4) · vortex · 100 kt · ${Math.round(Math.hypot(hexToWorld(3, -4)[0] - x, hexToWorld(3, -4)[1] - z))} m`,
+      '(30, 20, 0) · vortex · 100 kt · 30 m',
     ]);
     expect(holes.list(x, 20.5, z, 1)).toHaveLength(1);
     holes.update(BLACK_HOLE_IMPLODE_S, world);
@@ -1070,7 +1132,7 @@ describe('events and effects (DESIGN-circuits §2.3–§2.4)', () => {
     expect(holes.status()).toBe('black holes off · 3 active, 0 inert');
     for (let i = 0; i < BLACK_HOLE_MAX_TRACKED; i++) holes.add(1000 + i * 3, 50, 0);
     expect(holes.status()).toBe(`black holes off · ${BLACK_HOLE_MAX_TRACKED} active, 3 inert`);
-    expect(holes.list(1000, 50.5, 0, 2)[0]).toBe('(1000, 50, 0) · vortex · 0 m');
+    expect(holes.list(1000, 50.5, 0, 2)[0]).toBe('(1000, 50, 0) · vortex · 100 kt · 0 m');
     world.cells.set(holeKey(0, 30, 0), B.COLLAPSAR_CHARGE);
     holes.setEnabled(true);
     holes.activate(0, 30, 0, world);

@@ -474,6 +474,7 @@ export const PAL = Object.freeze({
   navy: 0x35609a, navyDark: 0x264670, mahogany: 0x9a4a2c, mahoganyDark: 0x6e3220, bellRed: 0xd23c2c, terracotta: 0xc8642a,
   black: 0x24262c, seam: 0xffa040, pinprick: 0xfff4e0, glass: 0xe6f2ff, cell: 0x2a4a8a, coil: 0x4a4040,
   filings: 0x707070, tick: 0x2b2b2b, band: 0x2e3238, plus: 0xf5c542,
+  casing: 0x2c3038, casingLight: 0x4a505c, field: 0x3fe0d0, fieldLight: 0xc8fff6, // §110: the Portal Generator
 });
 
 /** Where the lamp's bulb sits (its centre), the glows and the warm core follow it. */
@@ -729,9 +730,29 @@ export const MODELS = Object.freeze({
       P(BALL, -0.2, 0.84, 0.12, 0.07, 0.07, 0.07, PAL.brass),
     ],
   },
+  // §110: the Portal Generator — a fat copper field coil on a dark round base, a dish of teal light on top of it, and
+  // three dark pylons round it with glowing tips, which cradle the mouth that floats above. No hex cabinet.
+  [BLOCK.PORTAL_GENERATOR]: {
+    foot: { r: 0.4 },
+    parts: [
+      P(CYL, 0, 0.05, 0, 0.8, 0.1, 0.8, PAL.casing),
+      P(CYL, 0, 0.27, 0, 0.4, 0.34, 0.4, PAL.copper),
+      P(CYL, 0, 0.2, 0, 0.416, 0.03, 0.416, PAL.copperDark),
+      P(CYL, 0, 0.33, 0, 0.416, 0.03, 0.416, PAL.copperDark),
+      P(CYL, 0, 0.465, 0, 0.5, 0.05, 0.5, PAL.casingLight),
+      P(LIT, 0, 0.5, 0, 0.42, 0.03, 0.42, PAL.field),
+      P(LIT, 0, 0.52, 0, 0.2, 0.03, 0.2, PAL.fieldLight),
+      ...[0, 1, 2].flatMap((k) => {
+        const a = (k * 2 * Math.PI) / 3 + Math.PI / 6;
+        const x = 0.32 * Math.cos(a);
+        const z = 0.32 * Math.sin(a);
+        return [P(BOX, x, 0.47, z, 0.09, 0.74, 0.09, PAL.casing, 0, -a), P(LIT, x, 0.89, z, 0.13, 0.13, 0.13, PAL.field)];
+      }),
+    ],
+  },
 });
 
-/** The block ids that have a model (the 14 devices). */
+/** The block ids that have a model (the 14 devices and, §110, the Portal Generator). */
 export const MODEL_IDS = Object.freeze(Object.keys(MODELS).map(Number).sort((a, b) => a - b));
 
 /** @returns {boolean} the block is a device drawn as a model */

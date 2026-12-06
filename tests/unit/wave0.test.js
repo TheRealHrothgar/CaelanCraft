@@ -120,9 +120,9 @@ describe('config', () => {
       CIRCUIT_DRAW_RANGE: 64, CIRCUIT_OVERLAY_RANGE: 64, MAX_CIRCUIT_OVERLAYS: 512,
     };
     const HOLES = {
-      BLACK_HOLE_ARM_S: 0.4, BLACK_HOLE_FLASH_S: 0.3, BLACK_HOLE_IMPLODE_S: 1.2,
-      BLACK_HOLE_SWIRL: 1.6, BLACK_HOLE_SWIRL_CORE: 1.5,
-      BLACK_HOLE_FLASH_INTENSITY: 220, BLACK_HOLE_FLASH_COLOR: 0xfff4e6,
+      // §109: the explosion and the implosion are longer and brighter; the swirl is holeField's now
+      BLACK_HOLE_ARM_S: 0.4, BLACK_HOLE_FLASH_S: 0.9, BLACK_HOLE_IMPLODE_S: 1.6,
+      BLACK_HOLE_FLASH_INTENSITY: 900, BLACK_HOLE_FLASH_COLOR: 0xfff4e6,
       BLACK_HOLE_SCREEN_FLASH_RANGE: 48, BLACK_HOLE_SCREEN_FLASH_S: 0.6,
       BLACK_HOLE_SCREEN_FLASH_MAX: 0.75, BLACK_HOLE_SCREEN_FLASH_GAP_S: 0.5,
       BLACK_HOLE_PINCH_DEG: 8, BLACK_HOLE_PINCH_RANGE: 24, BLACK_HOLE_STRETCH_DEG: 4,
@@ -148,9 +148,9 @@ describe('config', () => {
     // 16 wavelengths from 300 m to 1050 m; the distress channel is 600 m.
     expect(C.RADIO_BASE_M + C.RADIO_STEP_M * (C.RADIO_CHANNELS - 1)).toBe(1050);
     expect(C.RADIO_BASE_M + C.RADIO_STEP_M * (C.RADIO_DISTRESS_CH - 1)).toBe(600);
-    // A fuse burns at 2.5 cells/s; the ARM + FLASH + IMPLODE sequence takes 1.9 s; timer delays come in 0.5 s steps.
+    // A fuse burns at 2.5 cells/s; the ARM + FLASH + IMPLODE sequence takes 2.9 s (§109: 1.9 before); timer delays come in 0.5 s steps.
     expect(1 / C.FUSE_CELL_S).toBeCloseTo(2.5, 12);
-    expect(C.BLACK_HOLE_ARM_S + C.BLACK_HOLE_FLASH_S + C.BLACK_HOLE_IMPLODE_S).toBeCloseTo(1.9, 12);
+    expect(C.BLACK_HOLE_ARM_S + C.BLACK_HOLE_FLASH_S + C.BLACK_HOLE_IMPLODE_S).toBeCloseTo(2.9, 12);
     expect(C.TIMER_DEFAULT_S >= C.TIMER_MIN_S && C.TIMER_DEFAULT_S <= C.TIMER_MAX_S).toBe(true);
     // One spiral everywhere: the disk, the particles and the infall share dθ/d ln ρ = 4 / 1.2 (§2.4).
     expect(C.VORTEX_SPIRAL_K).toBeCloseTo(4 / C.VORTEX_INFLOW, 2);
@@ -303,10 +303,10 @@ describe('blocks', () => {
   });
   it('v0.4 batch: 40 blocks appended after RUNE_BLOCK (v2 save ids unchanged), every placeable block in the picker once', () => {
     // v0.8 appended 68..75 (see the block-physics test below), v0.9 survival 76..94, powder and circuits 95..114, v0.11 the Workbench 115
-    expect(BLOCK_COUNT).toBe(179); // §101: + the Pennant 178; §94: + the Lab 177; §93: + the bricks' shadows 174–176; // §89: the aquifer 173; §85: the ten homestead blocks 163–172 (spring, well, rain barrel, the two beds); … the three snares 116–118 and Flinty Gravel 119 (§75); v0.14 (§76): Tainted Water 120, the Ground Nest 121, the flora 122–131, the Empty Nest 132; §80: the planted blocks 133–141 and the sprouts 142–150; §81: the plants that are not food 151–158; §83: low and shallow water 159–162
+    expect(BLOCK_COUNT).toBe(181); // §101: + the Pennant 178; §94: + the Lab 177; §93: + the bricks' shadows 174–176; // §89: the aquifer 173; §85: the ten homestead blocks 163–172 (spring, well, rain barrel, the two beds); … the three snares 116–118 and Flinty Gravel 119 (§75); v0.14 (§76): Tainted Water 120, the Ground Nest 121, the flora 122–131, the Empty Nest 132; §80: the planted blocks 133–141 and the sprouts 142–150; §81: the plants that are not food 151–158; §83: low and shallow water 159–162
     // + 6 zombie part tiles 240–245 (§39), + 3 Watcher tiles 250–252 (§40: stone, crack glow, smoke), not block faces;
     // v0.9 survival + 28 (77–104); powder and circuits + 35 (160–194)
-    expect(TILE_IDS).toHaveLength(198); // §101: + the Pennant's 107; §94: + the Lab's 105, 106; // §89: + the aquifer's 238, 239; §85: + 207, 225–227 and 232–237; v0.11: + the Workbench 195, 196; v0.13: + 201–203 (§75; 204 withdrawn in §76); v0.14: + tainted water 204, the flora 208–217, the nest's 228–231; §80: + the seedbed 205 and the sprout 206; §81: + 218–224
+    expect(TILE_IDS).toHaveLength(201); // §109, §110: + 108–110; // §101: + the Pennant's 107; §94: + the Lab's 105, 106; // §89: + the aquifer's 238, 239; §85: + 207, 225–227 and 232–237; v0.11: + the Workbench 195, 196; v0.13: + 201–203 (§75; 204 withdrawn in §76); v0.14: + tainted water 204, the flora 208–217, the nest's 228–231; §80: + the seedbed 205 and the sprout 206; §81: + 218–224
     expect(BLOCK.BLACK_HOLE).toBe(66);
     expect(TILE.BLACK_HOLE).toBe(72);
     expect(BLOCK.STONE).toBe(1);
@@ -316,7 +316,7 @@ describe('blocks', () => {
     expect(TILE.SPRUCE_LOG_SIDE).toBe(28);
     expect(TILE.WOOL_LIGHT_GRAY).toBe(71);
     const placeable = BLOCKS.filter((b) => b.placeable).map((b) => b.id).sort((a, b) => a - b);
-    expect(PICKER_ORDER).toHaveLength(121); // §101: + the Pennant; §94: + the Lab; // §85: + the two beds, the well and the rain barrel; 67 before the v0.9 survival blocks, 80 before powder and circuits, 99 before the Workbench, 101 before v0.14's seven plants, 108 before the seven of §81
+    expect(PICKER_ORDER).toHaveLength(123); // §109, §110: + two; // §101: + the Pennant; §94: + the Lab; // §85: + the two beds, the well and the rain barrel; 67 before the v0.9 survival blocks, 80 before powder and circuits, 99 before the Workbench, 101 before v0.14's seven plants, 108 before the seven of §81
     expect(new Set(PICKER_ORDER).size).toBe(PICKER_ORDER.length);
     expect([...PICKER_ORDER].sort((a, b) => a - b)).toEqual(placeable);
     // Logs and hay bales: distinct end tiles on top and bottom.
@@ -393,8 +393,8 @@ describe('blocks', () => {
     expect(isLeaves(BLOCK.OAK_LOG) || isLog(BLOCK.OAK_PLANKS)).toBe(false);
   });
   it('v0.9 survival: blocks 76..94 exactly as DESIGN-survival §8.1, tiles 77..104 (powder and circuits follow at 95)', () => {
-    expect(BLOCK_COUNT).toBe(179); // §101: + the Pennant 178; §94: + the Lab 177; §93: + the bricks' shadows 174–176; // §89: + 173; §85: + 163–172; 95 after survival; DESIGN-circuits §1.3 appends 95..114; v0.11 the Workbench 115, the snares 116–118; v0.13 Flinty Gravel 119; v0.14 (§76) 120–132; §80 the farm blocks 133–150; §81 the plants that are not food 151–158
-    expect(BLOCKS).toHaveLength(179);
+    expect(BLOCK_COUNT).toBe(181); // §101: + the Pennant 178; §94: + the Lab 177; §93: + the bricks' shadows 174–176; // §89: + 173; §85: + 163–172; 95 after survival; DESIGN-circuits §1.3 appends 95..114; v0.11 the Workbench 115, the snares 116–118; v0.13 Flinty Gravel 119; v0.14 (§76) 120–132; §80 the farm blocks 133–150; §81 the plants that are not food 151–158
+    expect(BLOCKS).toHaveLength(181); // §109, §110: + the Hawking Seed and the Portal Generator
     const P = 'plant'; // the PLANT flags: walk-through, see-through cutout, never culled against itself
     const S = 'solid'; // a plain full block (def defaults)
     // [key, id, name, displayName, flags, soundGroup, [side, top, bottom] TILE keys, placeable]
@@ -451,7 +451,7 @@ describe('blocks', () => {
       'PLANT_TOP_CLEAR', 'LOOSE_STONES', 'FALLEN_BRANCHES', 'FIRE_PIT_SIDE',
     ];
     TILES.forEach((key, i) => expect(TILE[key], key).toBe(77 + i));
-    expect(TILE_IDS).toHaveLength(198); // §101: + the Pennant's 107; §94: + the Lab's 105, 106; // §89: + two; §85: + ten; 115 after survival; + the 35 circuit tiles 160..194; + the Workbench 195, 196; + 201–203 (§75); + tainted water 204, the flora 208–217 and the nest's 228–231 (§76); + the seedbed 205 and the sprout 206 (§80); + 218–224 (§81)
+    expect(TILE_IDS).toHaveLength(201); // §109, §110: + 108–110; // §101: + the Pennant's 107; §94: + the Lab's 105, 106; // §89: + two; §85: + ten; 115 after survival; + the 35 circuit tiles 160..194; + the Workbench 195, 196; + 201–203 (§75); + tainted water 204, the flora 208–217 and the nest's 228–231 (§76); + the seedbed 205 and the sprout 206 (§80); + 218–224 (§81)
     expect(new Set(TILE_IDS).size).toBe(TILE_IDS.length);
     // Every survival tile is used by a block face — except CATTAILS_TOP: the cattails became a crossed sprite drawn from
     // CATTAILS_SIDE, and tile ids are fixed, so 83 stays painted but no face names it.
@@ -460,7 +460,7 @@ describe('blocks', () => {
   });
 
   it('v0.9 survival: PICKER_ORDER inserts the 13 placeable blocks into their groups; WATER last, RUNE_BLOCK before it', () => {
-    expect(PICKER_ORDER).toHaveLength(121); // §101: + the Pennant; §94: + the Lab; // §85: + four; 80 after survival; DESIGN-circuits §1.5: − BLACK_HOLE + the 20 circuit blocks; + the Workbench; + v0.14's seven plants; + the seven of §81
+    expect(PICKER_ORDER).toHaveLength(123); // §109, §110: + two; // §101: + the Pennant; §94: + the Lab; // §85: + four; 80 after survival; DESIGN-circuits §1.5: − BLACK_HOLE + the 20 circuit blocks; + the Workbench; + v0.14's seven plants; + the seven of §81
     expect(PICKER_ORDER[PICKER_ORDER.length - 1]).toBe(BLOCK.WATER);
     expect(PICKER_ORDER[PICKER_ORDER.length - 2]).toBe(BLOCK.RUNE_BLOCK);
     const after = (id, ids) => {
@@ -525,6 +525,7 @@ describe('blocks', () => {
     expect(BLOCKS.filter((d) => !d.meshed).map((d) => d.id)).toEqual([
       B.BLACK_HOLE, B.CAMPFIRE, ...Array.from({ length: 20 }, (_, i) => B.COLLAPSAR_CHARGE + i), B.BRICK_SHADOW, B.BRICK_FILL, B.BRICK_GAP, // §93: never drawn
       B.PENNANT, // §101: pennantRenderer draws it
+      B.PORTAL_GENERATOR, // §110.2: a device model (circuitRenderer draws it), no longer a hex cabinet
     ]);
     expect(isFallThrough(B.FIRE_PIT) || isFallThrough(B.TUSSOCK) || isFallThrough(B.REMAINS)).toBe(false);
   });
@@ -565,7 +566,7 @@ describe('blocks', () => {
 
   it('powder and circuits: blocks 95..114 exactly as DESIGN-circuits §1.2 (THIN and MODEL), BLOCK_COUNT 115', () => {
     expect(CIRCUIT_BLOCKS.map((row) => row[1])).toEqual(Array.from({ length: 20 }, (_, i) => 95 + i));
-    expect(BLOCK_COUNT).toBe(179); // §101: + the Pennant 178; §94: + the Lab 177; §93: + the bricks' shadows 174–176; // §89: + the aquifer 173; §85: + the ten homestead blocks 163–172; + v0.11's Workbench at 115, the snares 116–118, v0.13's Flinty Gravel 119, v0.14's 120–132 (§76), the farm blocks 133–150 (§80) and the plants that are not food 151–158 (§81) and the low and shallow water 159–162 (§83)
+    expect(BLOCK_COUNT).toBe(181); // §101: + the Pennant 178; §94: + the Lab 177; §93: + the bricks' shadows 174–176; // §89: + the aquifer 173; §85: + the ten homestead blocks 163–172; + v0.11's Workbench at 115, the snares 116–118, v0.13's Flinty Gravel 119, v0.14's 120–132 (§76), the farm blocks 133–150 (§80) and the plants that are not food 151–158 (§81) and the low and shallow water 159–162 (§83)
     for (const [key, id, name, displayName, shape, sound, [side, top]] of CIRCUIT_BLOCKS) {
       expect(BLOCK[key], key).toBe(id);
       const d = BLOCKS[id];
@@ -600,7 +601,7 @@ describe('blocks', () => {
 
   it('powder and circuits: tiles 160..194 (§1.4), each used by a block face; TILE_IDS 150', () => {
     CIRCUIT_TILES.forEach((key, i) => expect(TILE[key], key).toBe(160 + i));
-    expect(TILE_IDS).toHaveLength(198); // §101: + the Pennant's 107; §94: + the Lab's 105, 106; // §89: + two; §85: + ten; + the Workbench's 195, 196 (§67), 201–203 (§75), tainted water 204, the flora's 208–217 and the nest's 228–231 (§76), the seedbed 205 and the sprout 206 (§80), 218–224 (§81)
+    expect(TILE_IDS).toHaveLength(201); // §109, §110: + 108–110; // §101: + the Pennant's 107; §94: + the Lab's 105, 106; // §89: + two; §85: + ten; + the Workbench's 195, 196 (§67), 201–203 (§75), tainted water 204, the flora's 208–217 and the nest's 228–231 (§76), the seedbed 205 and the sprout 206 (§80), 218–224 (§81)
     expect(new Set(TILE_IDS).size).toBe(TILE_IDS.length);
     const used = new Set(BLOCKS.flatMap((d) => d.tiles));
     for (const key of CIRCUIT_TILES) expect(used.has(TILE[key]), key).toBe(true);
@@ -616,17 +617,18 @@ describe('blocks', () => {
       BLOCK.SNARE, BLOCK.SNARE_BAITED, BLOCK.SNARE_SPRUNG, BLOCK.GROUND_NEST,
       ...PLANT_IDS.filter((id) => id >= BLOCK.HONEYCAP_MUSHROOM && id <= BLOCK.HEALWORT_PLANT_BARE),
       BLOCK.GROUND_NEST_EMPTY, ...FARM_IDS, ...PLANT_IDS.filter((id) => id >= BLOCK.FERN),
-      ...FURNITURE_MODEL_IDS, BLOCK.PENNANT]); // §101: + the Pennant (its picture); §85: + the two wells, the four rain barrels and the two beds (3D models, a picture for an icon); + the ground nests (§76 fauna), the ten plants of v0.14 (§76 flora), the 18 farm blocks (§80) and the eight plants that are not food (§81)
+      ...FURNITURE_MODEL_IDS, BLOCK.PENNANT, BLOCK.PORTAL_GENERATOR]); // §110.2: + the Portal Generator (a model, a picture for an icon); §101: + the Pennant (its picture); §85: + the two wells, the four rain barrels and the two beds (3D models, a picture for an icon); + the ground nests (§76 fauna), the ten plants of v0.14 (§76 flora), the 18 farm blocks (§80) and the eight plants that are not food (§81)
     expect(BLOCKS[BLOCK.POWDER_KEG].icon).toBe('prism');
     for (const d of BLOCKS) expect(['prism', 'flat'], d.name).toContain(d.icon);
     expect(getBlockDef(200).icon).toBe('prism'); // unknown ids read as AIR
   });
 
-  it('the Black Hole is the active vortex only: not placeable, not meshed, still breakable and targetable (§1.1)', () => {
+  it('the Black Hole is the active vortex only: not placeable, not meshed, targetable (§1.1) and (§109) not breakable', () => {
     const d = BLOCKS[BLOCK.BLACK_HOLE];
     expect([d.id, d.name, d.displayName]).toEqual([66, 'black_hole', 'Black Hole']);
     expect(isPlaceable(BLOCK.BLACK_HOLE) || isMeshed(BLOCK.BLACK_HOLE) || isSolid(BLOCK.BLACK_HOLE)).toBe(false);
-    expect(isBreakable(BLOCK.BLACK_HOLE) && isTargetable(BLOCK.BLACK_HOLE)).toBe(true);
+    expect(isBreakable(BLOCK.BLACK_HOLE)).toBe(false); // §109: only a Hawking Seed ends it
+    expect(isTargetable(BLOCK.BLACK_HOLE)).toBe(true);
     expect(PICKER_ORDER).not.toContain(BLOCK.BLACK_HOLE);
     expect(DEFAULT_HOTBAR).not.toContain(BLOCK.BLACK_HOLE);
     expect(getFaceTile(BLOCK.BLACK_HOLE, 0)).toBe(TILE.BLACK_HOLE); // its old tile stays (old icons)
@@ -651,10 +653,11 @@ describe('blocks', () => {
   });
 
   it('PICKER_ORDER (§1.5): 100 placeable ids; the keg after the campfire, then the 20 new ids in table order, RUNE_BLOCK, WATER', () => {
-    expect(PICKER_ORDER).toHaveLength(121); // §101: + the Pennant; §94: + the Lab; // §85: + the two beds, the well, the rain barrel; v0.11: + the Workbench among the workplaces; v0.14: + seven wild plants; §81: + seven more
+    expect(PICKER_ORDER).toHaveLength(123); // §109, §110: + two; // §101: + the Pennant; §94: + the Lab; // §85: + the two beds, the well, the rain barrel; v0.11: + the Workbench among the workplaces; v0.14: + seven wild plants; §81: + seven more
     const iKeg = PICKER_ORDER.indexOf(BLOCK.POWDER_KEG);
     expect(iKeg).toBe(PICKER_ORDER.indexOf(BLOCK.CAMPFIRE) + 1);
-    expect(PICKER_ORDER.slice(iKeg + 1)).toEqual([...CIRCUIT_BLOCKS.map(([key]) => BLOCK[key]), BLOCK.RUNE_BLOCK, BLOCK.WATER]);
+    // §109, §110: the Hawking Seed and the Portal Generator follow the circuit blocks
+    expect(PICKER_ORDER.slice(iKeg + 1)).toEqual([...CIRCUIT_BLOCKS.map(([key]) => BLOCK[key]), BLOCK.HAWKING_SEED, BLOCK.PORTAL_GENERATOR, BLOCK.RUNE_BLOCK, BLOCK.WATER]);
     const placeable = BLOCKS.filter((b) => b.placeable).map((b) => b.id).sort((a, b) => a - b);
     expect([...PICKER_ORDER].sort((a, b) => a - b)).toEqual(placeable);
     expect(Object.isFrozen(PICKER_ORDER)).toBe(true);

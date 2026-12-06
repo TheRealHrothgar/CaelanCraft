@@ -1459,6 +1459,7 @@ keeps; edits are therefore never lost (main writes them to the store), and main 
 ## 29. `src/blackholes.js` (PURE — Black Holes, v0.5)
 
 > **v0.10: superseded where they differ by §54** (the Collapsar Charge, activation, phases, the swirl and its escape rule, the switch, events, the vortex renderer).
+> **§109 supersedes both where they differ**: the pull (now a flow from one model), the radii, what is swallowed and when, the timings, breaking a hole, and everything about masses, motion, mergers, the Hawking Seed and the memory.
 
 `BLACK_HOLE` ("Black Hole", tile 72 `black_hole`: starfield + two-armed orange→violet accretion swirl around a black horizon, alpha 255)
 is placeable and breakable, `solid: false, opaque: false`, layer OPAQUE, soundGroup glass. Worldgen never emits it, so every hole is a
@@ -3498,7 +3499,8 @@ CLOCKWORK_TIMER, RELAY, IGNITER, FILAMENT_LAMP, ELECTRIC_BELL, SPARK_TRANSMITTER
   hole is gone; the 20 new ids follow `POWDER_KEG`, then `RUNE_BLOCK`, then `WATER`. `DEFAULT_HOTBAR` is unchanged.
 - Tiles 160–194 (`CIRCUIT_TILE_NAMES` in `src/circuitTiles.js`, §53); the keg's two painters moved there too.
 
-**The part table** `PARTS` (22 entries: the 20 new ids, the keg, and the campfire as a flame only) carries role
+**The part table** `PARTS` (22 entries: the 20 new ids, the keg, and the campfire as a flame only — and since §110.5 a 23rd,
+the Portal Generator, a load) carries role
 (`wire|junction|source|contact|load|fuse|flame|ignitable`), `volts/vMin/amps`, `input/earth/control`, the store fields (§51) in
 canonical JSON order, an origin line and a tip (§4.13; the Torch's is the user's torch). API exactly as DESIGN-circuits §6.2.1:
 `partOf, partByKey, isPart, isFlame, isIgnitable, isControl, isEarth, signalKind, conductorAccepts, joins, liveFaces, sidesTouch,
@@ -3631,6 +3633,7 @@ repeatClosedTicks, repeatClosedSeconds`.
 ## 54. Black holes v2 — `src/blackholes.js`, `src/infall.js`, `src/vortexMath.js` (PURE), `src/vortexRenderer.js` (three)
 
 Amends §29. Design: DESIGN-circuits §2.
+**§109 supersedes this section where they differ** (the pull and its escape rule, FLASH and its timings, the charge copy, `breakable`).
 - **Two blocks.** The Collapsar Charge (95) is a plain dormant block (blast-proof: a blast sets it off through
   `explosions.onCharge`). BLACK_HOLE (66) is the active vortex, made only by activation, `setblock`/`fill … black_hole` or an old
   save; it is unplaceable and unmeshed.
@@ -9502,3 +9505,421 @@ run in 'hex'), `avatarModel.test.js` and `zombieModel.test.js` (budgets, no hair
 (the skirt as a block), `animalModels.test.js` (the fish), `fauna.test.js` (a coat's main colour is measured across its
 faces, weighed by their size, not at its corners).
 
+## 108. Better graphics: cast shadows, clouds, waves and moving water — `src/shadows.js`, `src/cloudRenderer.js`, `src/waterShader.js` (three), `src/renderer.js`, `src/lightShader.js`, `src/avatarRenderer.js`, `src/diagnostics.js`, `src/main.js`
+
+The request (2026-11-26): "add better graphics". Nothing of the art is touched (the kids chose it: §90, §105, §107): the
+blocks' and figures' textures and shapes stay. What changes is the light and the air round them. Three effects, all in the
+renderer, none in a save, none on a server's wire, none re-meshing a chunk. Amends §62 (one more factor in the light
+shader) and the renderer's contract (one more call, two more options).
+
+### 108.1 Cast shadows (`shadows.js`, `lightShader.js`)
+
+- The renderer's one DirectionalLight (the sun by day, the moon by night: §68) casts a shadow: one `PCFShadowMap` of
+  `SHADOW_MAP_SIZE` 2048², an orthographic box `SHADOW_RANGE` 56 m to each side of the camera, the light
+  `SHADOW_LIGHT_DISTANCE` 180 m from its centre (the box 360 m deep: the whole world height at any sun angle).
+- **Who casts and who receives.** Chunk meshes are adopted as they are made (`adoptChunkMesh(mesh, layer)`, bricks too):
+  the opaque and the cutout layer cast and receive, the translucent layer (water) only receives. The cutout layer casts
+  through `createCutoutDepthMaterial`: the block atlas's alpha for the blocks, the plant atlas's for the plants (§105's
+  rule, u past 1.5), so leaves and grass cast their outline. Everything else is found by a walk of the scene every
+  `SHADOW_SCAN_EVERY` 4 frames, once per mesh (`userData.caelShadow`): a mesh with a lit material (`isLitMaterial`)
+  receives, and casts unless its material is `transparent`. `userData.caelNoShadow === true` on a mesh or anything above
+  it keeps it out altogether: the first-person hand (`avatarRenderer`'s `armGroup`).
+- **The box does not swim.** Its centre is the camera's position moved across the light onto the map's texel grid
+  (`snapShadowCentre`, PURE); the light is placed there by `beforeRender`, and the map is drawn, every `SHADOW_EVERY`
+  2nd frame (`shadowMap.autoUpdate` false). With shadows on, `setSky` no longer places the light (it hands its direction to
+  `setLight`); with them off the light stands 200 along its direction from the origin, as before.
+- **Strength** (`shadowStrength(lightY, overcast)`, PURE → `LightShadow.intensity`): 0 while the light is below
+  `SHADOW_FADE_LOW` 0.04 (unit direction y), smoothstep up to `SHADOW_MAX` 0.9 at `SHADOW_FADE_HIGH` 0.22, × (1 − 0.75 ·
+  overcast) (`SHADOW_OVERCAST_KEEPS` 0.25). No map is drawn while it is 0.
+- **In the light shader** (amends §62): `caelShade` is the directional light's shadow factor (1 in the open, and always 1
+  without shadows); the hemisphere light is × `mix(1, caelShade, SHADOW_SKY_SHARE 0.4)`, so a shadow also takes a share of
+  the sky's light and reads on dark grass as on pale sand. Block light and the floor are not shadowed. The anchor is
+  optional (`required: false`): a three without that line gives shadows on the sun's light alone.
+- **Off and on.** `createRenderer(..., { shadows })`: default on. Main passes `params.shadows ?? !touchOn`: off in touch
+  mode (tablets), `?shadows=on|off` forces either. The tests' stub renderer has no `shadowMap`: no shadows, nothing set.
+
+### 108.2 Clouds (`cloudRenderer.js`)
+
+- One flat sheet at `CLOUD_HEIGHT` 196 (above WORLD_HEIGHT 128), a disc of `CLOUD_RADIUS` 940 m that follows the
+  camera's (x, z); a ShaderMaterial, transparent, no depth write, no fog, `renderOrder` −1 (in the transparent pass before
+  the water, the rain and the smoke; after the stars and the sun, so a cloud passes in front of the sun; terrain hides it).
+- The picture: four octaves of value noise over the WORLD's (x, z) + drift, sampled at the centre of `CLOUD_CELL` 6 m
+  squares (chunky, like the blocks' pixels), one period `CLOUD_SCALE` 150 m. A cloud is where the noise passes
+  1 − cover: `cloudCover(overcast)` = `CLOUD_COVER_FAIR` 0.42 → `CLOUD_COVER_OVERCAST` 0.9. Brighter on the side toward the
+  light (five steps), thinner and the horizon's colour into the distance, gone by the sheet's rim.
+- Colours (`cloudColors(sky)`, PURE, sRGB): lit = the sun's colour toward white × (0.2 + 0.8 · daylight), greyer under an
+  overcast; shade = the sky's own blue-grey; haze = the horizon. So: white at noon, amber at dusk, slate at night.
+- Drift: `drift(dt, wind)` moves the lookup against the wind (§101's `Wind`: x, z, speed) at `CLOUD_WIND_FACTOR` 2.5 × its
+  ground speed, never under `CLOUD_MIN_DRIFT` 1.2 m/s; dt capped at 0.25 s. The clouds are a picture only: they are not the
+  weather (§84 decides the rain; the overcast only thickens them) and are not the same on two players' screens.
+- Hidden while the camera is under water. `createRenderer(..., { clouds: false })` leaves them out.
+
+### 108.3 The water's surface (`waterShader.js`)
+
+- `applyWaterSurface(translucentMaterial)` patches the chunks' translucent material on top of `applyChunkLight` (program
+  key `caelancraft-chunk-light-water`) and returns its uniforms. Only faces whose normal points up (`vCaelUp` > 0.5) change.
+- **Waves** (the user, the same day: "put waves"). Three slow swells (`WAVE_SWELLS`: direction, wavelength 9 / 5.3 /
+  3.1 m, 0.9 / 1.3 / 1.9 rad/s, shares 0.5 / 0.3 / 0.2 of the height) cross the WORLD's (x, z): `waveAt(x, z, t)` (PURE; the
+  GLSL `caelWave` is the same sum) = [height −1..1, d/dx, d/dz]. In the VERTEX shader every vertex of the layer moves up
+  and down by `caelWaterWave` × weight × height, the weight `clamp(fract(y) / WAVE_FULL_AT 0.45, 0, 1)`: a vertex at a
+  whole height (a cell's floor, a full cell under a block) stays, a surface vertex moves, and two faces that share a
+  point move it alike, so tops and side strips stay joined; shallow water moves less and never through its floor. The
+  height `caelWaterWave` is `waveHeight(wind.strength)`, `WAVE_CALM` 0.05 → `WAVE_WINDY` 0.11 m (0.875 + 0.11 < 1: a crest
+  stays in its cell), eased over `WAVE_EASE_S` 8 s in `setFx` (a gust does not pump the sea). In the fragment shader the
+  waves' slope tilts the surface (× 2, for the sky's mirror and the glint), crests are up to `WAVE_SHADE` 0.2 brighter and
+  troughs darker, and **foam** lies on crests above `WAVE_FOAM_FROM` 0.42 of the height, broken up by the ripples, three
+  steps, up to `WAVE_FOAM` 0.6 white in a full wind and a fifth of that in a calm (`caelWaterFoam`: white in the light
+  there is). The waves are drawn only: physics, swimming, the fishing float and the fluids know a flat surface.
+- Ripples: two layers of value noise sliding over the WORLD's (x, z) in `WATER_PIXEL` 1/16 m squares; the colour is ×
+  (1 ± `WATER_RIPPLE` 0.1). The ripples tilt the surface: seen at a low angle it takes up to `WATER_SKY_MIX` 0.55 of the
+  sky's colour (the horizon's, dimmed with the sky's light) and up to `WATER_SKY_OPACITY` 0.5 more opacity.
+- The glint of the active light: sparkles on the ripples (three steps of brightness) within `WATER_SPARKLE_NEAR` 14 →
+  `WATER_SPARKLE_FAR` 48 m of the eye, and beyond them a soft road of light on the flat water. Its colour is the
+  light's × 0.45 × its intensity × (1 − overcast).
+- Everything of it is × `caelSky` (§62): under a roof there is no sky to mirror and no glint.
+
+### 108.4 The renderer and main
+
+- `Renderer.setFx(t, wind?)`: the effect clock in seconds and the wind. The water's clock is `t mod 3600`; the clouds
+  drift by the clock's change (the first call only starts it). Main calls it every frame before `render()` with `fxTime`
+  and `windNow()`. A non-finite `t` is ignored.
+- `setSky` also sets the clouds' colours and cover, the shadows' light and strength, and the water's light, glint, sky
+  and foam. `setFx`'s `wind.strength` (0..1) sets the waves' height.
+
+### 108.5 Tests
+
+`tests/unit/graphics.test.js`: the strength curve; the snap (less than a texel, only across the light, the same grid after
+a whole number of texels); the shadows' set-up, the layers, the every-other-frame placing, the scan (solid, see-through,
+unlit, `caelNoShadow`, chunk materials); the cutout depth material against the installed three's depth shader; the light
+shader's two lines; the clouds' cover, colours, drift and place; the waves (shares, bounds, slopes against
+finite differences, height by wind, the easing in `setFx`); the water patch against three's Lambert shader; the
+renderer's wiring with the stub; `?shadows=`. Seen in the game (Windows Chrome headless): shadows of trees on sand, of
+the animals and the avatar on grass; clouds over the sea; the sun's road on the water.
+
+## 109. Black holes v3: one model — masses, the flow, rest, orbits, mergers, the Hawking Seed, the memory — `src/holeField.js`, `src/holeMemory.js` (PURE, new), `src/blackholes.js`, `src/vortexRenderer.js`, `src/blocks.js`, `src/tiles.js`, `src/harvest.js`, `src/pickerModel.js`, `src/commands.js`, `src/storage.js`, `src/types.js`, `src/diagnostics.js`, `src/main.js`
+
+Supersedes §29 and §54 where they differ. The user's brief: a creation that is an explosion, then an implosion, then a
+central mass with a swirling horizon; holes that suck in more, wander, pull so hard near the horizon that the pull
+overpowers the turning and nothing gets away; holes that attract each other, orbit and merge into a bigger one; an end
+only by a Hawking Seed; a memory of what was swallowed and when, in a tesseract; masses modelled physically — and all of
+it **from one first-principles model, not wired up property by property**. After the second build (2026-11-27):
+"Black holes are dying quickly on their own and it's possible to see past the event horizon. I think the physics are
+wrong, unless small black holes should truly be short lived." — they were not dying, they were **drifting away**
+(§109.4: the wander is gone), the shadow was not opaque (§109.8), and a hole of this mass is not short-lived (§109.6).
+
+### 109.1 The model (`holeField.js`)
+
+A hole is a mass M in a medium. The world has two constants: the speed of light `BLACK_HOLE_C` 24 m/s (nothing moves
+faster: a sprinting flight is 21.6) and the Schwarzschild radius of a seed mass `BLACK_HOLE_RS` 0.3 m (the black core
+that is drawn, `VORTEX_CORE_R`). They fix the one gravitational parameter, `HOLE_GM` Γ = r_s·c²/2 = 86.4 m³/s² per seed
+mass. `size` = M / M₀ (`BLACK_HOLE_SEED_MASS_T` 100 000 t), and every radius is worked out from min(size,
+`BLACK_HOLE_MAX_SIZE` 4) — a stated concession: the world holds no larger horizon.
+
+| | law | a seed mass |
+|---|---|---|
+| horizon `schwarzschildRadius` | r_s = 2ΓM/c² ∝ M | 0.3 m |
+| shadow `shadowRadius(size, Q/M)` | (3√3/2)·r_s, × (1 + √(1 − (Q/M)²))/2 for a charged hole (Reissner–Nordström) | 0.78 m |
+| disk's inner edge `iscoRadius` | 3·r_s | 0.9 m |
+| Bondi radius `bondiRadius` | 2ΓM/c_s², `BLACK_HOLE_SOUND_SPEED` c_s 4.3 | 9.35 m |
+| reach `reachRadius` | r_B·√(c_s/u_min), `BLACK_HOLE_FLOW_MIN` 0.6 | 25 m |
+| tidal radius `tidalRadius(size, κ)` | ∛(2ΓM/κ), κ the material's cohesion | stone 4 m |
+| no return `noReturnRadius(size, v)` | 2ΓM/v² for a mover of top speed v | walk 9.3, sprint 5.5, fly 1.5, sprinting flight 0.37 m |
+
+- **The flow.** The medium falls in at the escape speed, `inflowSpeed` u = √(2ΓM/r) (never above c) inside the Bondi
+  radius and c_s·(r_B/r)² outside (continuity), and turns: `swirlSpeed` = `BLACK_HOLE_DISK_SHARE` 0.8 of the Keplerian
+  speed √(ΓM/r) from the disk's inner edge (rising from 0 at r_i to its share at 2·r_i) to r_B, then ∝ 1/r; both × the
+  window 1 − (r/R)² that ends them at the reach. `addFlow(out, size, centre, point)`: the inflow toward the centre, the
+  swirl along +θ = (−vz, 0, vx)/ρ × ρ/r.
+- **Light things are carried.** `BlackHoles.flowAt(x, y, z, out, except?)` sums the holes' flows (m/s);
+  `pullAt` = `flowAt` × `GROUND_ACCEL`, which §12 adds to the velocity a body heads for — so a body moves with its own
+  velocity plus the flow's. The rules are consequences: **no way back** from inside the radius where the inflow passes
+  a mover's top speed; **the pull overpowers the turning** (inside r_B the swirl is 0.8/√2 of the inflow, none inside
+  r_i; far out the swirl is the larger); the horizon is where the inflow is c. Loose items close on the flow at
+  `LOOSE_FLOW_RATE` 4 /s where it is at least `LOOSE_FLOW_MIN` 0.5 m/s (main `stepLooseInHoles`).
+- **Swallowed**: a VORTEX swallows a body whose cylinder comes within its shadow `rh` of its centre (or overlaps its
+  cell), `swallowing(p)`; a point, `swallowingPoint`. `clearance(x, y, z)` = least (distance − reach): `respawnPoint`
+  wants ≥ 0 (`BLACK_HOLE_RESPAWN_RINGS` 128).
+- **Birth is a point blast** (`blastRadius(s)` = `BLACK_HOLE_BLAST_R` 10 · s^(2/5), Sedov–Taylor; `addBlast`: inside
+  the fireball the medium flows OUT at (2/5)·r/t, never above c). Timings: ARM 0.4 s, FLASH 0.9 s (the explosion),
+  IMPLODE 1.6 s (the mass assembles as s²: the flow is that of size·s²), then VORTEX; the forming flare
+  `BLACK_HOLE_FORM_S` 1.2 s. Nothing is eaten in FLASH; IMPLODE eats three times as fast.
+- **An evaporating hole's light drives a wind**: `windSpeed(size₀, f, r, reach)` = c·(1/f² − 1)·(r_w/r)², r_w =
+  `BLACK_HOLE_WIND_R` 1.35 × size₀ (luminosity ∝ 1/M²): added outward to its (shrinking) inflow.
+- **Heavy things have inertia** (§109.4): Newton's Γ·m/(d² + ε²) and `radiationReaction` (the 2.5-post-Newtonian
+  term; Peters' decay on a circle).
+
+### 109.2 Masses (`holeMemory.js`)
+
+`massOfBlock(id)` tonnes = density (kg/m³: stone 2600, earth 1500, sand 1600, timber 650, leaves and cloth 150, glass
+2500, snow 300, gold 19 300, iron 7870, the Hawking Seed 10⁶ …; a block that does not fill its cell 5 % of its
+group's) × `HEX_AREA` × 1 m. `cohesionOf(id)` κ (1/s²): loose stuff 0.5, earth 1, timber and glass 1.9, stone 2.7, ore,
+metal and obsidian 6.4, the Collapsar Charge and the Portal Generator 11 (`MIN_COHESION` 0.5). Beings: `BEING_KINDS`
+(player, pig, zombie, then `ANIMAL_KINDS`), `whatOfBeing`, `beingOfWhat`, `massOfWhat`, `nameOfWhat`; `WHAT_ITEM` 0xEF
+(a kilogram). A hole (`BlackHole`: `id, mass, charge, size, rh, re, rb, rp, eatEnd, ux, uy, uz, memory, priority, evap`)
+is born with M₀; `feed(h, what, n = 1, massT?)` adds mass and remembers (update calls it for every cell, main for every
+being and loose item); `holeSize`, `eatsPerRound(size)` = round(2·size) in 1…16, `massText` ('104 kt', '1.23 Mt').
+
+### 109.3 Eating
+
+`EAT_OFFSETS` reaches `EAT_MAX_RADIUS` (the widest tidal radius), with `EAT_DISTANCES` and `eatCount(radius)`. A due
+hole takes its nearest cells that it `canSwallow` **and that lie within the tidal radius of their own material**
+(d³·κ ≤ 2ΓM): sand from 7 m, stone from 4. `eatsPerRound` cells a round; a Hawking Seed within reach first, whatever
+the round (`priority`). The chunk limit of §29 stands (a hole a limit held back stays due).
+
+### 109.4 Rest and orbits (`_move`, `motion` true)
+
+**A hole with no other hole in range stays exactly where it formed.** Vortices in loaded columns, per step (≤ 0.1 s):
+gravity between every pair within twice the larger reach, lighter moves more; the pair's radiation reaction, shared by
+mass; **drag** — the velocity closes on the flow of the OTHER holes where the hole sits (`flowAt(…, except)`) at
+`BLACK_HOLE_DRAG` 0.3 /s (it accretes the medium), which is what sweeps a pair into orbit, and on rest when no other
+hole's flow reaches it (below `HOLE_REST_SPEED` 1 mm/s it stops); speed ≤ `BLACK_HOLE_MAX_SPEED` 8. A hole whose centre
+leaves its cell moves its `BLACK_HOLE` there (`_moveTo`; `_writing` keeps `onBlockChange` out): the cell in the way is
+swallowed (an EatRecord), the old cell is AIR; a cell it cannot swallow, an unloaded column, y < 2 or y > WORLD_HEIGHT
+− 3 turn it back (velocity × −0.5). A hole keeps its `id` (main keys its particle stream by it). Measured: two seed
+masses 20 m apart fall, are captured about 4 m apart, circle ~16 times and merge after ~40 s; very close or very unequal
+pairs plunge at once.
+
+**No wander, and why.** The first builds jostled every hole with Brownian kicks (`BLACK_HOLE_WANDER_SPEED` 0.35 m/s ÷
+√(M/M₀), 0.3 of it upright). That was wrong by the model's own physics — the thermal speed of a body is √(kT/M), which
+for 100,000 t is about 10⁻¹⁴ m/s — and it broke the game: logged in a real world, a charge set off on the ground gave a
+hole that had sunk a cell into the ground 8 s after it formed and was 20 m away under the surface after two minutes,
+leaving one small pit. To the players that was a black hole "dying quickly on its own". The constant is deleted; the
+`random` argument of `BlackHoles` is kept and unused. The world's gravity does not move a hole either, on purpose: a
+hole that fell would be through the bedrock in seconds.
+
+### 109.5 Mergers
+
+Shadows touching (d < rh₁ + rh₂) → the heavier swallows the other (`_merge`): mass M₁ + M₂ less `mergerLoss` =
+`BLACK_HOLE_MERGE_LOSS` 0.048 × (4η)² (gravitational waves); charges and memories add; centre of mass, momentum. Event
+`merged` ({ mass, size, lost, with }); a shock ring (`Burst`, `BURST_MERGE`) for `BLACK_HOLE_BURST_S` 1.4 s. Main: the
+crack, sparks, a screen flash, the chat line, and **one Hawking Seed thrown out** (`ejectSeed`: a loose item in
+Survival, its ghost in Creative).
+
+### 109.6 The Hawking Seed and the end
+
+`HAWKING_SEED` 179 (tile 108; dense, radiant, charged matter; placeable, in the picker's Exotic section; Survival gets
+it only from a merger). A Black Hole is **not breakable** (no harvest rule; `setblock … air` and `blackholes off` are the
+administrator's). A seed that falls in — a placed block within the tides, or a thrown item (a Creative ghost counts) —
+gives `HAWKING_SEED_CHARGE` **0.75** seed masses of charge (`feedSeed`; `charged` { ratio }): the shadow shrinks by
+Reissner–Nordström. At charge ≥ mass the hole is extremal: the horizon lets go (`unbound`), phase `EVAPORATE`, and it
+radiates itself away on Hawking's curve, M = M₀·(1 − u)^⅓ (`hawkingFraction`), over `evaporationTime` =
+`BLACK_HOLE_EVAPORATE_S` **30 s** × (mass in seed masses, at least 1)³ — Hawking's τ ∝ M³, from the same dM/dt ∝ −1/M²
+as the curve — at most `BLACK_HOLE_EVAPORATE_MAX_S` **180 s**: a new hole is gone in half a minute, one of 1.5 seed
+masses in 101 s, anything from 1.82 up in three minutes; for most of that time it hardly shrinks, and it goes in a
+rush at the end. (First build: 2 seed masses a seed and 6 s a seed mass, so one seed ended a new hole in six seconds;
+the players found that "dying too fast", 2026-11-26.) So a new hole takes **two** seeds, a merged pair three, the
+largest (4 seed masses) six, and a hole one seed short crackles with arcs until the last comes; a merger throws out
+one seed, so in Survival ending a hole takes several mergers' worth. It eats and swallows nothing; its memory comes back in step with the mass shed (`radiate` { what, n },
+last in first out, ≤ `HOLE_MEMORY_RETURN_MAX` 40 rows); at the end the cell is AIR, `evaporated`, a blue-white shock
+ring (`BURST_HAWKING`). Main `radiateBack`: blocks as loose stacks (ghosts in Creative), animals and pigs alive beside
+the hole, the player with a line. A heavier hole needs more seeds.
+
+**Left alone, a hole does not die.** Hawking's lifetime is 8.4·10⁻¹⁷ s × (M/kg)³: for a seed mass (10⁸ kg) that is
+8.4·10⁷ s, about **2.7 years** — small black holes are short-lived only when they are far smaller than these (1,000 t
+lasts 84 s). So nothing here evaporates by itself: no timer, no decay of the mass. The seed is the game's short cut to
+the end of that life (the charge takes the horizon away), and the 30 s … 3 min above are the pace of that end, not of a
+hole's natural life.
+
+### 109.7 The memory (`HoleMemory`)
+
+A rank-4 tensor 16 to a side (`TESSERACT_SIDE`, 65 536 cells, stored sparsely): a thing is a byte (a block id, a
+being's code from 0xF0, `WHAT_ITEM`), a moment is a byte (`memoryWhen(day, time)`: the day mod 16, the sixteenth of the
+day), and the four hexadecimal digits are the cell's coordinates, T[w][x][y][z] (`tesseractIndex`, `tesseractCoords`).
+`record(what, when, n)`, `at(w, x, y, z)`, `hyperplane(axis, i)` (the sum over one 3-D slice: axis 2 is a day), `count`,
+`mass`, `things(now)`, `returns(now, max)`, `describe(top)`, `absorb(other)` (the tensor sum: a merger), `export()` /
+`HoleMemory.from(raw)`, at most `HOLE_MEMORY_MAX` 4096 cells (the emptiest go; `total` keeps counting).
+`BlackHoles.setClock(day, time)` is the present. `blackholes memory` reads the nearest hole's out
+(`BlackHoleCommands.memoryOf`); `blackholes list` shows masses.
+
+### 109.8 Effects, views, saving
+
+`PHASE` gains `EVAPORATE` 4 and `BURST` 5 (a view of a shock ring, not a hole's phase). `VortexView` gains `size` (the
+shadow against a seed mass's) and `charge`. `flash()`: FLASH 900·(1 − u)², a shock ring 700·(1 − s)², an evaporating
+hole up to 420, blue-white 0xcfe4ff. `cameraFx`: the explosion's shake 0.14 m, a merger's ring-down 0.09 m at 13 Hz,
+the stretch inside the Bondi radius. `renderItems`: the charge copy swells over the first 12 % of FLASH and is gone.
+**`vortexRenderer`**: `aCentre` is (x, y, z, size); the billboard also has `aCharge`; FLASH draws the fireball (the
+shell, Sedov radius, double-sided, opaque at first) with a glare and a shock ring on the billboard; `BURST` a shock
+ring and its echo; a charged hole crackles with arcs; an evaporating one brightens, turns blue-white (hue 213°, never
+violet) and loses its disk; the disk's arms turn (`DISK_SPIN_HZ` 0.18). **Nothing is seen through the shadow:** inside
+the photon ring the billboard's alpha is 1 whatever the hole's strength (it was 0.92 × (0.55 + 0.45·strength), and the
+land behind showed through as a ghost — "it's possible to see past the event horizon"), the disk's far half is
+hidden by exactly that alpha, and the opaque black sphere (which writes depth) is the whole shadow up to just inside
+the photon ring — `VORTEX_SHADOW_R` 0.68 × the hole's size, where it was the horizon alone (`VORTEX_CORE_R` 0.3) — so
+sparks, water and clouds behind a hole are not drawn over it either. Saved: `holes` = `exportHoles()` rows
+[q, y, r, mass, charge, memory] for holes that are no longer plain seed masses (`storage.normalizeHolesJSON`,
+`importHoles` after `loadFromEdits`); positions inside a cell and velocities are not saved. `?scene=bh-explode |
+bh-implode | bh-vortex | bh-big | bh-charged | bh-evaporate | bh-pair | bh-merge` stage a state for screenshots
+(`?ahead=` metres). On a server (phase 1) holes do not step, as before.
+
+### 109.9 Tests
+
+`tests/unit/holePhysics.test.js` (the field's laws, masses and cohesion, the tesseract, a lone hole at rest for three
+minutes, a pushed hole moving cell to cell and coming to rest, turning back, a pair
+that orbits and merges, mass and momentum at a merger, the seed and the evaporation, saving);
+`tests/unit/blackholes.test.js` rewritten where §109 changed the rules (the flow, the no-return radii on the real
+`stepPlayer` at 30/60/144 Hz, tides by material, timings, strings). Not covered by a test: main's effects, `ejectSeed`,
+`radiateBack` and `stepLooseInHoles` (seen in the game only).
+
+## 110. Wormholes: the Portal Generator and the Portal Gun — `src/portals.js` (PURE, new), `src/portalRenderer.js` (three, new), `src/blocks.js`, `src/tiles.js`, `src/harvest.js`, `src/pickerModel.js`, `src/storage.js`, `src/types.js`, `src/diagnostics.js`, `src/main.js`; §110.3, §110.5: `src/world.js`, `src/renderer.js`, `src/circuitParts.js`, `src/circuits.js`, `src/config.js`; §110.2, §110.6: `src/circuitGeometry.js`, `src/items.js`, `src/itemArt.js`, `src/purpose.js`
+
+The user's brief: paired or randomized wormholes joining far parts of the world through a tear in space-time; pairs are
+deterministic, unpaired ones random; the mouth shows the destination mirrored deep inside. After the first build
+(2026-11-26): "The farside should appear in the mouth or, in the case of multidirectional portals, the mouth should
+switch between randomized endpoints. Also, the portals require a constant power source and will collapse if unpowered
+… want to avoid indefinitely lived portals." — §110.3 (the far place itself is drawn in the mouth) and §110.5 (power).
+After the second (2026-11-27): "I'd also like a portal gun. Portal last randomly a few seconds before collapsing, but
+otherwise same physics as powered portals. Also, lose the hex block under the portal generator." — §110.6 (the gun)
+and §110.2: the generator is no longer a hex cabinet, and the block under it no longer matters (the sentence was read
+both ways, and both were done).
+
+### 110.1 The model
+
+A wormhole is two mouths — spheres of `PORTAL_RADIUS` 1 m — that are one and the same sphere (an Ellis throat of no
+length). What crosses a mouth comes out of the other at the same bearing, with its motion along the bearing turned
+about: `mirrorPoint(p, from, to)` = to + (p − from), `reflect(v, n)` = v − 2(v·n)·n. One map, its own inverse, and the
+map of a mirror ball: a traveller who walks in from the east comes out on the east of the far mouth walking east, looking
+the way it now moves (`lookVector`, `lookAngles`); a ray of light does the same, so the mouth looks like a mirror ball
+that shows the far place — and the middle of the ball shows what the traveller will face on arrival.
+
+### 110.2 Generators, pairs, loose ends
+
+`PORTAL_GENERATOR` 180 (placeable, Exotic section) is a **device model**, not a hex block: like the 14 circuit devices
+it is solid as a whole cell (it is stood on, targeted and load-bearing), not opaque, not meshed, `icon: 'flat'`, and
+drawn by `circuitGeometry.MODELS` — a dark round base, a fat copper field coil, a dish of teal light, and three dark
+pylons with glowing tips that cradle the mouth (13 parts, all inside the cell; `PAL.casing`, `casingLight`, `field`,
+`fieldLight`). Tile 110 `portal_top` is its picture on a clear ground (the icon), tile 109 `portal_side` a swatch of
+its casing that nothing draws. It holds a mouth centred `PORTAL_LIFT` 2.5 above the bottom of its cell: stand on it
+and the middle of the body is inside.
+
+`pairPortals`: generators are joined **two by two in the order they were placed** (`seq`) — the first with the
+second, the third with the fourth — deterministic, and whether or not they have power. **Nothing under a generator
+matters** (an earlier build tuned it by the block it stood on: gone, with `Generator.base` and the `getBlock`
+arguments). The odd one out is unpaired: its far mouth is loose at `randomDestination(seed, cell, roll,
+surfaceHeight)` — 200 … 1500 m off (`PORTAL_RANDOM_MIN/MAX`), on dry land when one of 12 tries finds some, floating
+`PORTAL_LOOSE_LIFT` 1.5 over the ground — and, while the wormhole is open, snaps to another place every
+`PORTAL_WANDER_S` **20 s** (`roll`++), not while a traveller is still inside one of its mouths. The loose mouth is a
+real mouth: it leads back. Taking a generator away closes the order up (the second then joins the third).
+`class Portals { generators, pairs, size, generatorCount, version, clear(), setWorld(seed, surfaceHeight), add(q, y,
+r, seq?, roll?), remove, shoot(x, y, z, hold) (§110.6), onBlockChange(q, y, r, prev, next), load(edits, rows),
+export(), stage(field), update(dt, held?, powered?) → PortalEvent[] (reused), mouths(x, y, z, range, out) → Mouth[]
+(pooled: id, centre, far centre, paired, loose, version, open, fade — OPEN mouths only), transit(who, x, y, z, out,
+small?) → Transit|null, describe(q, y, r) }`, at most `PORTAL_MAX` 64 generators. `Generator` carries `powered,
+field, open` and, for §110.6, `shot, hold, mate`. `version` bumps for generators only (it is what the autosave
+watches).
+
+### 110.3 Going through, and what is seen
+
+`transit`: a point inside an open mouth (radius `PORTAL_RADIUS` × the aperture) goes through unless the traveller just
+came out of it — it must first leave by `PORTAL_REARM` 0.6 (`who.wormhole` holds the mouth's id meanwhile). A body
+passes only a throat at least `PORTAL_PASS` 0.5 wide; `small` things (main: loose items) pass any open one. Main
+`stepPortals` (on a server too): the player (the middle of the body) — `game.teleport`, the velocity and the look
+reflected, a dark blink, a whoosh, sparks at both ends — and loose items. Not mobs.
+
+**The far place itself is in the mouth.** `portalRenderer`: one sphere per mouth (the nearest `PORTAL_MAX_DRAWN` 8
+within `PORTAL_DRAW_RANGE` 96), opaque, scaled by aperture × the snap's fade, each with a cube of six pictures
+(`THREE.WebGLCubeRenderTarget`, `PORTAL_CUBE_SIZE` 256 px a face; half floats where the GPU can draw into them, else
+bytes) and the fragment shader `textureCube( uFar, reflect( view, n ) )` — the model's map, read from pictures **taken
+from the far mouth**: the world as it stands there now — the land, what was built or dug, water, animals, the weather's
+sky. Darkened toward the limb with slow rings; the limb a bright ring, teal for a pair (`PORTAL_RIM_PAIRED`), amber for
+a loose end.
+- **Taking the pictures.** `Renderer.renderCubeFace(target, face, x, y, z, range, hide?)` draws the scene from an eye
+  elsewhere into one cube face: a camera of field of view **−90°** (three's CubeCamera convention, so the cube reads
+  with the world direction as it is; faces and ups `CUBE_FACE_DIRS`, `CUBE_FACE_UPS`), far plane 1.25 × `range`, the
+  sky dome, sun, moon, stars and clouds moved round that eye, the fog from 0.45 × `range` to `range` in the sky's own
+  fog colour (never the underwater one), the highlight, the dig trace and `hideFromFarLooks`' objects (the first-person
+  hand) not drawn, `hide` (the mouth that shows the target) not drawn, the shadow map left as the last frame drew it.
+  From the first such call on, every draw shows only the chunk meshes whose chunk begins within the look's fog +
+  `CHUNK_HIDE_PAD` 40 m (`showChunksWithin`): a far place kept meshed is not a fog-coloured shape on the player's
+  horizon. `PortalRenderer.capture(look, eye, ready)` takes ONE picture a frame, for the nearest `PORTAL_LIVE_MAX` 2
+  drawn mouths whose far place is `ready`: a mouth short of its six first (the face the eye looks into first,
+  `faceOrder`), else each in turn — so what moves over there moves in the ball, a few times a second. Until a mouth
+  has all six it shows the throat's own dark swirl (`uSeen` 0); the far place then fades in over `PORTAL_SEEN_S` 0.5.
+  A mouth whose `version` changes (its far end moved) has lost its pictures: **an unpaired mouth visibly switches
+  from one endpoint to the next.** Mouths beyond the nearest two keep their last pictures.
+- **The far place is kept loaded.** `World.setAnchors(places)`: `update()` also generates a disc of
+  `PORTAL_VIEW_CHUNKS` 2 + 1 chunks and meshes the inner `PORTAL_VIEW_CHUNKS` round each anchor, after the player's own
+  disc and under the same budget (at least one build a call), and spares them from unloading; a place dropped from the
+  list unloads like any far chunk. `World.viewReadyAt(x, z, rings = 1)`: that chunk and its `rings` neighbours are
+  meshed. Main anchors the far ends of the nearest `PORTAL_LIVE_MAX` drawn mouths each frame, so the place a traveller
+  steps into is loaded already. The far place is drawn out to `PORTAL_VIEW_RANGE` 34 m and fades into its haze.
+- Limits, stated: the player's own model is in the pictures only in the third-person views (first person draws no
+  body); a mouth seen through a mouth shows its own last pictures; the plants over there are drawn at the level of
+  detail of their distance from the player (cards); everything the game simulates in loaded chunks (water, circuits,
+  spreading plants) also runs in an anchored far place while it is looked at.
+
+### 110.4 Saving, hint, scene, tests
+
+Saved: `portals` = `export()` rows [q, y, r, seq, 0, roll] (`storage.normalizePortalsJSON`; the fifth number was the
+tuning of the first builds: written as 0, ignored on load, so an old save's generators are joined by their order);
+`load` finds the generators in the edits and gives them their saved order. Shots are never saved. Fields are not saved: a loaded world's wormholes open again by their supply (a second or two). The hint on
+a generator: the circuit's reading of its supply (`Circuits.hintFor`: volts and `powered`, or what is missing — earth,
+a wire, volts), then `Portals.describe`: `joined to (q, y, r), N m away`, `unpaired: the far end moves on in N s`,
+`closed: no power · …`, `no wormhole: its partner at (q, y, r) has no power`, with `opening · ` / `collapsing · `
+before it while the throat is narrower than `PORTAL_PASS`. `?scene=portals`: two joined generators (one 60 m off) and an
+unpaired one, each with a Copper Wire and a Voltaic Battery, their fields staged up; `?scene=portals-closing`: the same
+with no batteries — collapsing; `?scene=portal-gun`: three shots, two joined and one on its own.
+`tests/unit/portals.test.js` (the model, pairing by order, power, the circuit load, the renderer with a stub look, the
+anchors, the shots, the generator's model). Not covered by a test: main's `stepPortals` and `Renderer.renderCubeFace` (seen in the game as
+stills: the far place in both kinds of mouth, and the collapse; going through was not driven).
+
+### 110.5 Power: a wormhole is held open, and nothing holds it for ever
+
+One model, three constants. A throat does not stay open by itself; the generator's **field** holds it, fed by the
+generator's supply and leaking away in `PORTAL_TAU_S` 1.5 s:
+
+  d(field)/dt = (powered − field) / τ   →   up as 1 − e^(−t/τ), down as e^(−t/τ)        (`fieldAfter`, exact per step)
+
+A wormhole's **aperture** is its field — for a pair the smaller of its two fields: one throat, held at both ends, as
+wide as its weaker end — and nothing at all below `PORTAL_PINCH` 0.05 (`apertureOf`): the throat has pinched off. A
+mouth's radius is `PORTAL_RADIUS` × aperture. From these: a wormhole is passable (`PORTAL_PASS` 0.5) τ·ln 2 ≈ 1 s after
+power comes and for 1 s after it fails; it is gone τ·ln(1 / PINCH) ≈ 4.5 s after power fails; a flicker shorter than
+a second only makes it shiver. `update` reports `opened`, `collapsed`, `snapped` (`PortalEvent`: key, both mouths,
+paired); a collapsed unpaired wormhole opens **somewhere else** (`roll`++: nothing held its far end), a pair comes back
+as the same pair. Main: sparks and a `sparkZap` at a collapse (red) and a snap, a `relayClick` and sparks at an opening.
+Drawn (`uOpen`): a throat narrower than full is under strain — it shivers faster, its picture dims, its limb widens and
+reddens — until it is a point and gone.
+
+**Power is the game's own electricity.** The Portal Generator is a circuit part (`circuitParts` key `portal`, role
+`load`, `vMin` `PORTAL_MIN_V` 4.5 V, `amps` `PORTAL_AMPS` 6 A, `earth`, a label; the 23rd entry of `PARTS`, after the
+keg): it needs earth (its bottom on soil, rock, ore, metal or water down to natural ground — so a generator standing on
+wood or glass needs an Earth Wire), a conductor on a live face (a battery that merely touches it feeds
+nothing), and 4.5 V after the wire's drop (6 A × `WIRE_OHMS` = 0.375 V a wire cell: one battery reaches four cells,
+two stacked reach farther). `Circuits.loadPowered(q, y, r)` (false with the circuits off) is what `portalPowered`
+gives `Portals.update`; `_state` `powered` / `no power`; the hint as a load's. **Nothing holds a wormhole for ever:**
+a Voltaic Battery (3600 A·s) holds one for **10 minutes** and then runs down (two side by side: 20); a Selenium
+Panel's 3 V never reaches 4.5 V. With `circuits off`
+(the command, the save flag, `?circuits=off`) there is no power and so no wormhole, and the generator leaves the
+build tree with the other circuit parts (`buildTree.CIRCUIT_KEYS`).
+
+### 110.6 The Portal Gun: a wormhole with no generator, for a few seconds
+
+**Same physics, one difference: where the field's supply comes from.** A shot is a mouth with a full field
+(`field` 1: the gun did the charging) and no generator; the shot's own charge is its supply, and it lasts `hold`
+seconds — `shotHold(u)` = `PORTAL_SHOT_MIN_S` **4** … `PORTAL_SHOT_MAX_S` **10**, evenly, drawn by main with
+`Math.random()` ("last randomly a few seconds"). While it lasts the field is fed (`powered`); then nothing feeds it and
+it leaks away by §110.5's law, so a shot is too narrow to walk through about 1 s after its charge ends and pinched off
+about 4.5 s after — 9.5 … 15.5 s from shot to nothing. A shot whose wormhole has collapsed is spent and forgotten.
+
+- **Pairs.** `Portals.shoot(x, y, z, hold)` joins the new shot to the newest shot still held that has no partner
+  (`mate`); with none it is unpaired, and its far mouth is loose like an unpaired generator's
+  (`randomDestination(seed, the mouth's cell, the shot's number)`). So **one shot** is a wormhole to somewhere far
+  away, and **two shots** are a wormhole between the two places (the first one's loose end lets go when the second
+  lands). A pair is as wide as its narrower field, so both mouths narrow and go together, when the first charge ends;
+  both are then forgotten. A shot that is already collapsing is never joined. At `PORTAL_SHOTS_MAX` 4 shots still held,
+  one more makes the oldest let go. Shots and generators keep to themselves: a shot never joins a generator, never
+  moves a generator pair, is not staged, saved or counted (`generatorCount`), and never bumps `version`.
+- **The gun** (`items` `portal_gun` "Portal Gun", a material, stack 1, no wear; picker Tools; purpose line; icon
+  `itemArt.portal_gun`; no recipe — Creative and `give`, like the generator). Main `gunPlaceStep`: with it in hand,
+  Place fires once a press (a circuit control under the crosshair is still operated). `firePortalGun`: the shot goes
+  straight along the look to the first solid block within `PORTAL_GUN_RANGE` 48 m and the mouth opens **touching it**
+  — its centre one radius out along the face it landed on, so a shot at the ground leaves a mouth to walk into, one
+  at a wall a mouth standing against it; with nothing in the way the mouth opens in the air at 48 m. A mouth whose
+  centre would be nearer the eye than `PORTAL_GUN_NEAR` 2.5 m is refused ("Too close", a click). The capacitor takes
+  `PORTAL_GUN_COOLDOWN_S` 0.8 s to charge again. A `sparkZap`, a line of teal sparks along the shot, and the events of
+  §110.5 with `shot: true` (a zap and more sparks at the opening). The hint says what the next press does.
+- Everything else is §110.1–§110.5 unchanged: the mirror ball's map, the far place drawn live in the mouth (an
+  unpaired shot's far place has to load first: a second or two of swirl out of its few), the strain look while it
+  collapses, loose items passing any open throat.
+
+Not covered by a test: main's `gunPlaceStep`, `firePortalGun` and the hint (the staged scene and stills only). On a
+server (phase 1) shots are the shooter's own: other players do not see them.

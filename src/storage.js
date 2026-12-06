@@ -552,6 +552,78 @@ export function normalizeContainersJSON(raw, warnings = [], opts = {}) {
 }
 
 /**
+ * The saved Portal Generators (§110.4): rows [q, y, r, seq, base, roll] — integers; seq ≥ 1 (the order they were placed
+ * in), base a block id 0..255 (the tuning; default 0), roll ≥ 0 (default 0). Malformed rows are dropped with a warning,
+ * as are rows past 64 and a second row for a cell.
+ * @param {*} raw
+ * @param {string[]} [warnings]
+ * @returns {number[][]}
+ */
+export function normalizePortalsJSON(raw, warnings = []) {
+  /** @type {number[][]} */
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  const seen = new Set();
+  let bad = 0;
+  for (const row of raw) {
+    const ok = Array.isArray(row) && row.length >= 4 && row.slice(0, 4).every(Number.isInteger) && row[3] >= 1 && out.length < 64
+      && !seen.has(`${row[0]},${row[1]},${row[2]}`);
+    if (!ok) {
+      bad++;
+      continue;
+    }
+    seen.add(`${row[0]},${row[1]},${row[2]}`);
+    const base = Number.isInteger(row[4]) && row[4] >= 0 && row[4] <= 255 ? row[4] : 0;
+    const roll = Number.isInteger(row[5]) && row[5] >= 0 ? row[5] : 0;
+    out.push([row[0], row[1], row[2], row[3], base, roll]);
+  }
+  if (bad > 0) warnings.push(`portals: ${bad} malformed or surplus row${bad === 1 ? '' : 's'} dropped`);
+  return out;
+}
+
+/** §109.8: at most this many hole rows are kept (BLACK_HOLE_MAX_TRACKED), each with at most this many memory numbers. */
+const HOLES_MAX = 256;
+const HOLE_MEMORY_NUMBERS_MAX = 8192;
+
+/**
+ * The saved black holes (§109.8): rows [q, y, r, mass (tonnes), charge, memory] — integers for the cell, a finite
+ * mass > 0 (at most 1e12), a finite charge ≥ 0 (default 0), and the memory tesseract as a flat list of non-negative
+ * integers (cell index, count, …; default empty). Malformed rows are dropped with a warning, as are rows past 256.
+ * @param {*} raw
+ * @param {string[]} [warnings]
+ * @returns {Array<[number, number, number, number, number, number[]]>}
+ */
+export function normalizeHolesJSON(raw, warnings = []) {
+  /** @type {Array<[number, number, number, number, number, number[]]>} */
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  let bad = 0;
+  for (const row of raw) {
+    if (out.length >= HOLES_MAX) {
+      bad++;
+      continue;
+    }
+    if (!Array.isArray(row) || row.length < 4) {
+      bad++;
+      continue;
+    }
+    const [q, y, r, mass, charge, memory] = row;
+    if (!Number.isInteger(q) || !Number.isInteger(y) || !Number.isInteger(r) || !Number.isFinite(mass) || !(mass > 0) || mass > 1e12) {
+      bad++;
+      continue;
+    }
+    const c = Number.isFinite(charge) && charge > 0 ? Math.min(charge, 1e6) : 0;
+    const mem = Array.isArray(memory)
+      ? memory.slice(0, HOLE_MEMORY_NUMBERS_MAX).filter((v) => Number.isInteger(v) && v >= 0)
+      : [];
+    if (mem.length % 2 === 1) mem.pop();
+    out.push([q, y, r, mass, c, mem]);
+  }
+  if (bad > 0) warnings.push(`holes: ${bad} malformed or surplus row${bad === 1 ? '' : 's'} dropped`);
+  return out;
+}
+
+/**
  * Whether a save (or SaveData about to be saved) is a Survival world: `mode: 'survival'` on generation 2 or later (a
  * Survival mode on generation 1 loads in Creative, §1.3).
  * @param {unknown} data
@@ -703,6 +775,16 @@ export function serializeSave(data) {
   // Circuits (DESIGN-circuits §6.4), in this order: the black-holes and circuits switches (written whenever given; anything
   // but `false` is on, the `zombies` rule; absent on load = on) and the configured parts (only when non-empty).
   if (data.blackholes != null) /** @type {*} */ (out).blackholes = data.blackholes !== false;
+  // §109.8: the holes' masses, charges and memories, after their switch (only when there is one to write)
+  if (data.holes != null) {
+    const holes = normalizeHolesJSON(data.holes);
+    if (holes.length > 0) /** @type {*} */ (out).holes = holes;
+  }
+  // §110.4: the Portal Generators' order, tuning and snaps (only when there is one)
+  if (data.portals != null) {
+    const rows = normalizePortalsJSON(data.portals);
+    if (rows.length > 0) /** @type {*} */ (out).portals = rows;
+  }
   if (data.circuits != null) /** @type {*} */ (out).circuits = data.circuits !== false;
   if (data.circuitParts != null) {
     const parts = normalizePartsJSON(data.circuitParts).parts;
@@ -934,6 +1016,20 @@ export function deserializeSave(text) {
     if (raw[name] === undefined) continue;
     if (typeof raw[name] === 'boolean') /** @type {*} */ (save)[name] = raw[name];
     else warnings.push(`${name}: not a boolean, treated as on`);
+  }
+  if (raw.portals !== undefined) {
+    if (!Array.isArray(raw.portals)) warnings.push('portals: not a list, ignored');
+    else {
+      const rows = normalizePortalsJSON(raw.portals, warnings);
+      if (rows.length > 0) /** @type {*} */ (save).portals = rows;
+    }
+  }
+  if (raw.holes !== undefined) {
+    if (!Array.isArray(raw.holes)) warnings.push('holes: not a list, ignored');
+    else {
+      const holes = normalizeHolesJSON(raw.holes, warnings);
+      if (holes.length > 0) /** @type {*} */ (save).holes = holes;
+    }
   }
   if (raw.circuitParts !== undefined) {
     if (!isPlainObject(raw.circuitParts)) warnings.push('circuitParts: not an object, ignored');

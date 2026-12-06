@@ -21,7 +21,8 @@ const SPRITES = [78, 79, 80, 81, 82, 83, 84, 92, 93, 116, 117, 118, // + the thr
   ...Array.from({ length: 18 }, (_, i) => 133 + i), // + the nine planted blocks and the nine sprouts (§80 farming)
   151, 152, 153, 154, 155, 156, 157, 158, // + the eight plants that are not food (§81)
   165, 166, 167, 168, 169, 170, 171, 172, // + the two wells, the four rain barrels and the two beds (§85: 3D models)
-  178]; // + the Pennant (§101: its picture)
+  178, // + the Pennant (§101: its picture)
+  180]; // + the Portal Generator (§110.2: a device model, a picture for an icon)
 const atlas = { width: ATLAS_SIZE_PX, height: ATLAS_SIZE_PX, kind: 'atlas' };
 
 /** A 2D context stand-in: every method call as [name, ...args], and the state each drawImage saw. */

@@ -500,7 +500,7 @@ describe('shader patch and geometry', () => {
   it('finds every anchor in the installed three\'s lights_fragment_begin', () => {
     const out = patchLightsFragmentBegin();
     expect(out).toContain('directLight.color *= caelSky;');
-    expect(out).toContain('irradiance += caelSky * getHemisphereLightIrradiance');
+    expect(out).toContain('irradiance += caelSky * mix( 1.0, caelShade, 0.40 ) * getHemisphereLightIrradiance'); // §108.1
     expect(out).toContain('+ caelExtra;');
     expect(() => patchLightsFragmentBegin('nothing to see')).toThrow();
   });

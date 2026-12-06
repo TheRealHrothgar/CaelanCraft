@@ -40,6 +40,9 @@ import {
 import { CHUNK_RING_INRADIUS, HEX_CORNERS, HEX_SIZE, chunkOrigin, hexToWorld, hexLength, worldToHex } from './hex.js';
 import { BRICK_DEPTH, BRICK_CHUNK_I, BRICK_CHUNK_N } from './bricks.js';
 import { LIGHT_ATTRIBUTE, applyChunkLight, applyPlantAtlas, installObjectLighting, lightVolume } from './lightShader.js';
+import { createSunShadows } from './shadows.js';
+import { createCloudRenderer } from './cloudRenderer.js';
+import { applyWaterSurface, waveHeight, WAVE_EASE_S } from './waterShader.js';
 import { compileHidden } from './prewarm.js';
 
 /** @typedef {import('./types.js').MeshData} MeshData */
@@ -72,11 +75,18 @@ import { compileHidden } from './prewarm.js';
  * @property {(chunks: number) => void} setRenderDistance
  * @property {(width: number, height: number) => void} resize
  * @property {() => void} render
+ * @property {(target: THREE.WebGLCubeRenderTarget, face: number, x: number, y: number, z: number, range: number, hide?: THREE.Object3D|null) => boolean} renderCubeFace
+ *   §110.3: draw the scene as the eye at (x, y, z) sees it along cube face `face` (CUBE_FACE_DIRS) into that face of
+ *   `target`, out to `range` metres (fog from 0.45 × range to range) — the sky round that eye, no mark of this one (the
+ *   highlight, the dig trace, hideFromFarLooks' objects), `hide` not drawn (the mesh that shows `target`). False when
+ *   nothing was drawn. The shadow map is left as the last frame drew it.
+ * @property {(object: THREE.Object3D) => void} hideFromFarLooks  §110.3: never draw this in renderCubeFace (the first-person hand)
  * @property {() => { chunkMeshes: number, triangles: number, drawCalls: number, geometries: number }} getStats
  * @property {(field: LightField|null) => void} setLightField  where the light volume for everything but the chunks
  *   comes from (§62: world.light); null → everything outside the chunks reads open sky
  * @property {() => void} onContextRestored  assignable hook (additive to CONTRACTS §17): fired after a WebGL
  *   context loss/restore, once every chunk mesh has been dropped — the owner must re-mesh (see buildLayerGeometry)
+ * @property {(t: number, wind?: { x: number, z: number, speed: number, strength?: number }|null) => void} setFx  §108: the effect clock (s) and the wind — the clouds drift, the water ripples
  * @property {() => void} dispose
  */
 
@@ -123,6 +133,15 @@ const HORIZON_HIDE_Y = -0.12;
 const HEMI_GROUND_FACTOR = 0.45;
 
 /** Sky-dome shaders — SPEC-gameplay §6 verbatim, plus the output colour-space conversion (see header). */
+/**
+ * §110.3: the six faces of a cube of pictures, in WebGL's order (+x, −x, +y, −y, +z, −z): where each looks and its up —
+ * three's CubeCamera convention, so a shader reads the cube with the world direction as it is.
+ */
+export const CUBE_FACE_DIRS = Object.freeze([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map((v) => Object.freeze(v)));
+export const CUBE_FACE_UPS = Object.freeze([[0, 1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [0, 1, 0], [0, 1, 0]].map((v) => Object.freeze(v)));
+/** A chunk's meshes are hidden from a look once the chunk begins this far (m) beyond what the look's fog lets through. */
+export const CHUNK_HIDE_PAD = 40;
+
 export const SKY_VERTEX_SHADER = /* glsl */ `
 varying vec3 vDir;
 void main() {
@@ -375,10 +394,11 @@ function currentPixelRatio() {
  *
  * @param {HTMLCanvasElement} canvas
  * @param {THREE.Texture} atlasTexture  from atlas.createAtlasTexture(); shared by the three chunk materials, never disposed here
- * @param {{ sunCanvas?: *, moonCanvas?: *, renderDistance?: number, webglRenderer?: *, plantAtlasTexture?: THREE.Texture }} [opts]
+ * @param {{ sunCanvas?: *, moonCanvas?: *, renderDistance?: number, webglRenderer?: *, plantAtlasTexture?: THREE.Texture, shadows?: boolean, clouds?: boolean }} [opts]
  *        `sunCanvas`/`moonCanvas`: 32×32 canvases from atlas.makeSunCanvas/makeMoonCanvas (plain coloured squares
  *        are used when absent). `renderDistance`: initial fog range (default RENDER_DISTANCE).
  *        `plantAtlasTexture` (§105): atlas.createPlantAtlasTexture(), bound beside the block atlas on the cutout material.
+ *        `shadows` (§108.1): false for no cast shadows (default: on). `clouds` (§108.2): false for no clouds (default: on).
  *        `webglRenderer`: test-only injection of a pre-built renderer-like object (setPixelRatio/setSize/render/info/dispose).
  * @returns {Renderer}
  */
@@ -430,6 +450,8 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
   for (const m of layerMaterials) applyChunkLight(m);
   // §105: the plants are drawn in the cutout layer from the plant atlas, bound beside the block atlas
   applyPlantAtlas(cutoutMaterial, opts.plantAtlasTexture ?? null);
+  // §108.3: the water's surface ripples, glints and mirrors the sky
+  const waterUniforms = applyWaterSurface(translucentMaterial);
   const layerRenderOrder = [0, 0, 1];
   const layerNames = /** @type {const} */ (['opaque', 'cutout', 'translucent']);
 
@@ -446,6 +468,15 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
   scene.add(dirLight.target);
   const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, DEFAULT_SKY.hemiIntensity);
   scene.add(hemiLight);
+  // §108.1: the sun's and the moon's cast shadows (none with opts.shadows false, or on the tests' stub renderer)
+  const sunShadows = createSunShadows(renderer, dirLight, {
+    enabled: opts.shadows !== false,
+    atlasTexture,
+    plantUniform: cutoutMaterial.userData.caelPlantMap ?? null,
+  });
+  // §108.2: the clouds
+  const clouds = opts.clouds === false ? null : createCloudRenderer(scene);
+  let fxClock = NaN;
 
   // --- Fog ------------------------------------------------------------------------------------
   const initialRange = fogRangeForRenderDistance(opts.renderDistance ?? RENDER_DISTANCE);
@@ -601,6 +632,8 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
   let lastSunIntensity = DEFAULT_SKY.sunIntensity;
   let lastHemiIntensity = DEFAULT_SKY.hemiIntensity;
   let disposed = false;
+  /** §110.3: a look from elsewhere has been drawn, so the chunk meshes are shown per look from now on (showChunksWithin) */
+  let farLooks = false;
 
   // --- WebGL context loss --------------------------------------------------------------------------
   // Three re-creates every GPU buffer from `attribute.array` after a context restore, but chunk attributes
@@ -621,10 +654,10 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
   }
   if (contextCanvas) contextCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
 
-  /** Re-anchor everything that follows the camera (dome, stars, sun, moon). */
-  function updateSkyPositions() {
-    const p = camera.position;
+  /** Re-anchor everything that follows the camera (dome, stars, sun, moon) — or, for a look from elsewhere, that eye. */
+  function updateSkyPositions(p = camera.position) {
     skyDome.position.copy(p);
+    if (clouds) clouds.follow(p.x, p.z);
     stars.position.copy(p);
     sunSprite.position.set(
       p.x + trueSunDir.x * SUN_DISTANCE,
@@ -707,6 +740,33 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
     return true;
   }
 
+  // --- §110.3: a look from elsewhere (what a wormhole's far mouth sees), one face of a cube at a time ----------
+  // a NEGATIVE field of view, as three's CubeCamera has: the picture is drawn turned half round, which is how a cube
+  // texture's faces are stored — so textureCube( cube, worldDirection ) reads it as it is
+  const faceCamera = new THREE.PerspectiveCamera(-90, 1, CAMERA_NEAR, CAMERA_FAR);
+  const faceEye = new THREE.Vector3();
+  const faceAim = new THREE.Vector3();
+  /** objects of the eye itself (the first-person hand), never in a look from elsewhere (hideFromFarLooks) */
+  /** @type {THREE.Object3D[]} */
+  const eyeOnly = [];
+  /** @type {boolean[]} */
+  const eyeOnlyWas = [];
+
+  /**
+   * Show only the chunk meshes whose chunk begins within `radius` of (x, z): the ones a look from there can see. The
+   * world is kept meshed round far mouths too (World.setAnchors), and a chunk wholly behind the fog is only a
+   * fog-coloured shape against the sky.
+   */
+  function showChunksWithin(x, z, radius) {
+    const r2 = radius * radius;
+    for (const meshes of chunkMeshes.values()) {
+      for (let i = 0; i < meshes.length; i++) {
+        const p = meshes[i].position;
+        meshes[i].visible = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) <= r2;
+      }
+    }
+  }
+
   // --- Public API -----------------------------------------------------------------------------
 
   /** @type {Renderer} */
@@ -729,6 +789,7 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
         mesh.updateMatrix();
         mesh.renderOrder = layerRenderOrder[layer];
         mesh.name = `bricks:${key}:${layerNames[layer]}`;
+        sunShadows.adoptChunkMesh(mesh, layer);
         scene.add(mesh);
         (meshes || (meshes = [])).push(mesh);
       }
@@ -768,6 +829,7 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
         mesh.updateMatrix();
         mesh.renderOrder = layerRenderOrder[layer];
         mesh.name = `chunk:${key}:${name}`;
+        sunShadows.adoptChunkMesh(mesh, layer);
         scene.add(mesh);
         return mesh;
       };
@@ -865,7 +927,10 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
 
       // Directional light follows the ACTIVE light (sun by day, moon by night) — sky.sunDir already is.
       const d = sky.sunDir;
-      dirLight.position.set(d[0] * 200, d[1] * 200, d[2] * 200);
+      const overcast = Math.min(1, Math.max(0, sky.overcast || 0));
+      // §108.1: with shadows the light is placed round the camera at each draw of the shadow map (sunShadows.beforeRender)
+      if (sunShadows.enabled) sunShadows.setLight(d, overcast);
+      else dirLight.position.set(d[0] * 200, d[1] * 200, d[2] * 200);
       dirLight.color.setRGB(sunColor[0], sunColor[1], sunColor[2], THREE.SRGBColorSpace);
       lastSunIntensity = Math.max(0, sky.sunIntensity);
       lastHemiIntensity = Math.max(0, sky.hemiIntensity);
@@ -898,7 +963,6 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
       skyMaterial.uniforms.uSunColor.value.setRGB(sunColor[0], sunColor[1], sunColor[2], THREE.SRGBColorSpace);
       // §84: an overcast (0 without one) takes the glow and pales the sun and the moon toward the colour of the sky
       // behind them; with none the sprites keep their own colour, exactly as before.
-      const overcast = Math.min(1, Math.max(0, sky.overcast || 0));
       skyMaterial.uniforms.uGlow.value = SKY_GLOW * Math.min(1, Math.max(0, sky.daylight || 0)) * (1 - overcast);
       if (overcast > 0 || lastOvercast > 0) {
         cloudColor.setRGB((zenith[0] + horizon[0]) / 2, (zenith[1] + horizon[1]) / 2, (zenith[2] + horizon[2]) / 2, THREE.SRGBColorSpace);
@@ -906,6 +970,16 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
         moonSprite.material.color.copy(moonTint).lerp(cloudColor, overcast);
         lastOvercast = overcast;
       }
+      // §108.2 / §108.3: the clouds' colours and cover; the water's glint (the active light's, none behind an overcast)
+      if (clouds) clouds.setSky(sky, d);
+      waterUniforms.caelWaterLight.value.set(d[0], d[1], d[2]);
+      waterUniforms.caelWaterGlint.value.copy(dirLight.color).multiplyScalar(0.45 * lastSunIntensity * (1 - overcast));
+      waterUniforms.caelWaterSky.value.setRGB(horizon[0], horizon[1], horizon[2], THREE.SRGBColorSpace)
+        .multiplyScalar(Math.min(1, 0.25 + 0.4 * lastHemiIntensity));
+      // the foam: white in the light there is (the sun's or the moon's, and the sky's), never brighter than white
+      waterUniforms.caelWaterFoam.value.copy(dirLight.color).multiplyScalar(0.3 * lastSunIntensity * (1 - 0.5 * overcast))
+        .add(hemiLight.color.clone().multiplyScalar(0.3 * lastHemiIntensity));
+      { const f = waterUniforms.caelWaterFoam.value; const m = Math.max(1, f.r, f.g, f.b); f.multiplyScalar(1 / m); }
       const starOpacity = Math.min(1, Math.max(0, sky.stars || 0));
       starMaterial.opacity = starOpacity;
       stars.visible = starOpacity > 0.001;
@@ -918,6 +992,7 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
       const next = !!on;
       if (next === underwater) return;
       underwater = next;
+      if (clouds) clouds.mesh.visible = !underwater;
       applyFog();
       applyLightIntensities();
     },
@@ -944,7 +1019,75 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
     render() {
       if (disposed) return;
       updateLightVolume();
+      if (farLooks) showChunksWithin(camera.position.x, camera.position.z, normalFogFar + CHUNK_HIDE_PAD);
+      sunShadows.beforeRender(camera, scene);
       renderer.render(scene, camera);
+    },
+
+    hideFromFarLooks(object) {
+      if (object && !eyeOnly.includes(object)) eyeOnly.push(object);
+    },
+
+    renderCubeFace(target, face, x, y, z, range, hide = null) {
+      if (disposed || !target || !(face >= 0 && face < 6) || !Number.isFinite(x + y + z) || !(range > 0)) return false;
+      if (typeof renderer.setRenderTarget !== 'function') return false;
+      farLooks = true;
+      const dir = CUBE_FACE_DIRS[face];
+      const up = CUBE_FACE_UPS[face];
+      faceEye.set(x, y, z);
+      faceCamera.position.copy(faceEye);
+      faceCamera.up.set(up[0], up[1], up[2]);
+      faceCamera.lookAt(faceAim.set(x + dir[0], y + dir[1], z + dir[2]));
+      if (faceCamera.far !== range * 1.25) {
+        faceCamera.far = range * 1.25;
+        faceCamera.updateProjectionMatrix();
+      }
+      faceCamera.updateMatrixWorld(true);
+      // the sky, the fog and the meshes as that eye has them; nothing that belongs to this eye
+      updateSkyPositions(faceEye);
+      fog.color.copy(skyFogColor);
+      fog.near = range * 0.45;
+      fog.far = range;
+      /** @type {THREE.Color} */ (scene.background).copy(skyFogColor);
+      showChunksWithin(x, z, range + CHUNK_HIDE_PAD);
+      const cloudsWere = clouds ? clouds.mesh.visible : false;
+      if (clouds) clouds.mesh.visible = true;
+      const marks = [highlight.visible, brickHighlight.visible, digTrace.visible];
+      highlight.visible = brickHighlight.visible = digTrace.visible = false;
+      for (let i = 0; i < eyeOnly.length; i++) {
+        eyeOnlyWas[i] = eyeOnly[i].visible;
+        eyeOnly[i].visible = false;
+      }
+      const hideWas = hide ? hide.visible : false;
+      if (hide) hide.visible = false;
+      const shadowsDue = renderer.shadowMap ? renderer.shadowMap.needsUpdate : false;
+      if (renderer.shadowMap) renderer.shadowMap.needsUpdate = false; // the shadow map is this eye's: left as it is
+      renderer.setRenderTarget(target, face);
+      renderer.render(scene, faceCamera);
+      renderer.setRenderTarget(null);
+      if (renderer.shadowMap) renderer.shadowMap.needsUpdate = shadowsDue;
+      if (hide) hide.visible = hideWas;
+      for (let i = 0; i < eyeOnly.length; i++) eyeOnly[i].visible = eyeOnlyWas[i];
+      highlight.visible = marks[0];
+      brickHighlight.visible = marks[1];
+      digTrace.visible = marks[2];
+      if (clouds) clouds.mesh.visible = cloudsWere;
+      applyFog();
+      updateSkyPositions();
+      return true;
+    },
+
+    setFx(t, wind = null) {
+      if (!Number.isFinite(t)) return;
+      const dt = Number.isFinite(fxClock) ? t - fxClock : 0;
+      fxClock = t;
+      waterUniforms.caelWaterTime.value = t % 3600;
+      // §108.3: the waves rise and fall with the wind, slowly (a gust does not pump the sea)
+      if (dt > 0 && wind && Number.isFinite(wind.strength)) {
+        const wave = waterUniforms.caelWaterWave;
+        wave.value += (waveHeight(wind.strength) - wave.value) * Math.min(1, dt / WAVE_EASE_S);
+      }
+      if (clouds) clouds.drift(dt, wind);
     },
 
     setLightField(field) {
@@ -989,6 +1132,8 @@ export function createRenderer(canvas, atlasTexture, opts = {}) {
       opaqueMaterial.dispose();
       cutoutMaterial.dispose();
       translucentMaterial.dispose();
+      sunShadows.dispose();
+      if (clouds) clouds.dispose();
       dirLight.dispose();
       hemiLight.dispose();
       if (typeof renderer.dispose === 'function') renderer.dispose();
