@@ -299,6 +299,8 @@
  * @property {Array<Array<number|number[]>>} [holes]  optional (CONTRACTS 109.8) the black holes that are no longer plain
  *   seed masses: [q, y, r, mass (tonnes), charge, memory]
  * @property {number[][]} [portals]   optional (CONTRACTS 110.4) the Portal Generators: [q, y, r, seq, base, roll]
+ * @property {Array<Array<string|number|number[]>>} [vehicles]  optional (CONTRACTS 111) the vehicles: [kind, x, y, z, yaw,
+ *   hull, fuel, rounds in each gun]
  * @property {boolean} [circuits]     optional (DESIGN-circuits §6.4) the world's circuits switch; anything but false = on
  * @property {CircuitPartsJSON} [circuitParts]  optional (DESIGN-circuits §6.4) configured circuit parts; absent = none
  * @property {{name?: string, createdAt?: number, lastPlayed?: number}} [meta]

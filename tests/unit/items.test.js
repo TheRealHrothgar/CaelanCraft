@@ -79,6 +79,10 @@ const MATERIALS = {
   spyglass: ['Spyglass', 1], // §103
   compass: ['Compass', 1], // §102
   portal_gun: ['Portal Gun', 1], // §110.6
+  // §111 the vehicles
+  steel_plate: ['Steel Plate', 32], engine: ['Engine', 4], wheel: ['Wheel', 8], track: ['Tank Track', 4], rotor: ['Rotor', 2],
+  machine_gun: ['Machine Gun', 4], cannon: ['Tank Cannon', 1], fuel_can: ['Fuel Can', 8], mg_belt: ['Machine Gun Belt', 16],
+  tank_shell: ['Tank Shell', 16], rocket: ['Rocket', 16], humvee: ['Humvee', 1], tank: ['Tank', 1], helicopter: ['Helicopter', 1],
 };
 
 /** §5.1 / §4.5 food: key → [display name, stack, satiation, hydration, sick, useS, extra]. */
@@ -241,8 +245,8 @@ describe('items — the registry', () => {
     // twelve game foods (fauna)
     // §80: + the three seeds (materials). The 18 farm blocks are not placeable, so they are no items.
     // §81: + Hemlock Root and Nightshade Berries (foods), the Aloe Leaf (a heal) and the seven placeable plants.
-    expect([count('tool'), count('material'), count('food'), count('heal'), count('wear'), count('block')]).toEqual([37, 61, 55, 3, 5, 122]); // §110.6: + the Portal Gun (a material, like the Spyglass); §109, §110: + two block items; // §106: + the Fishing Rod (a tool); §102: + the Compass (a material); §100 (the bows, the arrows): − the Bow, + the Crude Bow and the Recurve Bow (tools); − the two darts and the Arrow, + the Treated Stave, the Sapling, six arrows and (§103) the Spyglass (materials); // §101: + the Pennant (a block item); §100: + the Bow (a tool), the Bow Stave and the Arrow (materials); // §94: + the Lab; // §85: + the Pot of Spring Water, and the Grass Bed, the Bed, the Well and the Rain Barrel; + the flint dart (§60), the Workbench (§67), beef, mutton and the Snare (§69)
-    expect(ITEM_KEYS).toHaveLength(283); // §110.6: + the Portal Gun; §109, §110: + the Hawking Seed and the Portal Generator; // §106: + the Fishing Rod; §102: + the Compass; §100 + §103: + 7; // §101: + the Pennant; §100: + the Bow, the Bow Stave, the Arrow; // §94: + the Lab; // + §85: 5; + the Pot of Milk (§72); + §76: 21 (flora), 1 (water), 14 (fauna); + §80: 3 seeds; + §81: 10
+    expect([count('tool'), count('material'), count('food'), count('heal'), count('wear'), count('block')]).toEqual([37, 75, 55, 3, 5, 122]); // §111: + the 14 of the vehicles; // §110.6: + the Portal Gun (a material, like the Spyglass); §109, §110: + two block items; // §106: + the Fishing Rod (a tool); §102: + the Compass (a material); §100 (the bows, the arrows): − the Bow, + the Crude Bow and the Recurve Bow (tools); − the two darts and the Arrow, + the Treated Stave, the Sapling, six arrows and (§103) the Spyglass (materials); // §101: + the Pennant (a block item); §100: + the Bow (a tool), the Bow Stave and the Arrow (materials); // §94: + the Lab; // §85: + the Pot of Spring Water, and the Grass Bed, the Bed, the Well and the Rain Barrel; + the flint dart (§60), the Workbench (§67), beef, mutton and the Snare (§69)
+    expect(ITEM_KEYS).toHaveLength(297); // §111: + 14; // §110.6: + the Portal Gun; §109, §110: + the Hawking Seed and the Portal Generator; // §106: + the Fishing Rod; §102: + the Compass; §100 + §103: + 7; // §101: + the Pennant; §100: + the Bow, the Bow Stave, the Arrow; // §94: + the Lab; // + §85: 5; + the Pot of Milk (§72); + §76: 21 (flora), 1 (water), 14 (fauna); + §80: 3 seeds; + §81: 10
   });
   it('no item clashes with another: keys and display names are unique, and no display name spells another item\'s key', () => {
     const names = new Map();
@@ -358,7 +362,8 @@ describe('items — the registry', () => {
     const materials = ITEM_KEYS.filter((k) => ITEMS[k].kind === 'material');
     expect(materials.slice(materials.indexOf('handbook'))).toEqual(['handbook', 'feather', 'carrot_seeds', 'onion_seeds', 'healwort_seeds',
       'bow_stave', 'treated_stave', 'sapling', 'stone_arrow', 'flint_arrow', 'copper_arrow', 'bronze_arrow', 'iron_arrow', 'steel_arrow',
-      'spyglass', 'compass', 'portal_gun']); // + the Portal Gun (§110.6), last; + the seeds (§80); + the bows' and the arrows (§100); + the Spyglass (§103); + the Compass (§102), last
+      'spyglass', 'compass', 'portal_gun', 'steel_plate', 'engine', 'wheel', 'track', 'rotor', 'machine_gun', 'cannon', 'fuel_can',
+      'mg_belt', 'tank_shell', 'rocket', 'humvee', 'tank', 'helicopter']); // §111: the vehicles, last; + the Portal Gun (§110.6), last; + the seeds (§80); + the bows' and the arrows (§100); + the Spyglass (§103); + the Compass (§102), last
   });
   it('§100 the bows: the Crude Bow of the flint age and the Recurve Bow of bronze, their own tool type; staves, the sapling and six arrows stack', () => {
     expect(getItem('crude_bow')).toEqual({ key: 'crude_bow', name: 'Crude Bow', kind: 'tool', stack: 1, tool: { type: 'bow', tier: TIER.FLINT, durability: 60, power: 1 } });

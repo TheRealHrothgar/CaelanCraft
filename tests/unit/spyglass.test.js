@@ -417,7 +417,7 @@ describe('§103 main\'s wiring (read from the source)', () => {
     expect(main).toContain('!spyglass.handHidden');
     expect(main).toContain("hud.setSpyglass(dark > 0 ? { amount: dark, zoom: spyglass.zoom } : null);");
     // the wheel steps the power while it is up; else it picks the slot
-    expect(main).toContain('if (mouse.wheel !== 0 && !spyglass.wheel(mouse.wheel)) selectSlot(wheelSlot(selected, mouse.wheel));');
+    expect(main).toContain('if (mouse.wheel !== 0 && !spyglass.wheel(mouse.wheel) && !aboard) selectSlot(wheelSlot(selected, mouse.wheel));'); // §111: not aboard a vehicle
     // Esc or a menu puts the kept zoom down; the console (where zoom is typed) keeps it
     expect(main).toContain('if (s !== STATE.PLAYING && s !== STATE.CONSOLE) spyglass.unlock();');
     // the console's zoom reaches it
@@ -441,7 +441,7 @@ describe('§103 main\'s wiring (read from the source)', () => {
     expect(step).toContain('glassPlaceHeld = g.held;');
     expect(step).toContain('return g.mine;');
     // the Creative frame: the glass first, then the draw, then the control latch and placing
-    expect(main).toContain('if (!glassPlaceStep(mouse) && !gunPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);');
+    expect(main).toContain('if (!glassPlaceStep(mouse) && !vehiclePlaceStep(mouse) && !gunPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);');
   });
 });
 

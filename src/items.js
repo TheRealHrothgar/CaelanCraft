@@ -148,6 +148,12 @@ const MATERIAL_ROWS = [
   // §110.6 the Portal Gun: Place opens a wormhole's mouth where it is aimed, held open for a few seconds by the shot's
   // own charge. Creative only (no recipe yet, like the Portal Generator); it never wears.
   ['portal_gun', 'Portal Gun', 1],
+  // §111 the vehicles: their parts (steel work), what they burn and fire, and the three themselves (Place stands one on
+  // the ground; vehicles.js). A Steel Plate in hand also mends one, a Fuel Can fills it.
+  ['steel_plate', 'Steel Plate', 32], ['engine', 'Engine', 4], ['wheel', 'Wheel', 8], ['track', 'Tank Track', 4],
+  ['rotor', 'Rotor', 2], ['machine_gun', 'Machine Gun', 4], ['cannon', 'Tank Cannon', 1],
+  ['fuel_can', 'Fuel Can', 8], ['mg_belt', 'Machine Gun Belt', 16], ['tank_shell', 'Tank Shell', 16], ['rocket', 'Rocket', 16],
+  ['humvee', 'Humvee', 1], ['tank', 'Tank', 1], ['helicopter', 'Helicopter', 1],
 ];
 
 /**

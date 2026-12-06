@@ -141,6 +141,12 @@ export const PICKER_ITEM_SECTIONS = Object.freeze([
       'iron_arrow', 'steel_arrow']),
     'rock',
   ]),
+  // §111
+  sec('vehicles', 'Vehicles', 'tank', [
+    'humvee', 'tank', 'helicopter',
+    fam('vehicle-supplies', 'Fuel & Ammunition', ['fuel_can', 'mg_belt', 'tank_shell', 'rocket']),
+    fam('vehicle-parts', 'Vehicle Parts', ['steel_plate', 'engine', 'wheel', 'track', 'rotor', 'machine_gun', 'cannon']),
+  ]),
   sec('food', 'Food', 'roast_pork', [
     fam('meat', 'Meat', ['raw_pork', 'roast_pork', 'salted_pork', 'charred_meat', 'pig_fat', 'raw_beef', 'roast_beef', 'raw_mutton',
       'roast_mutton', 'raw_venison', 'roast_venison', 'raw_rabbit', 'roast_rabbit', 'raw_fowl', 'roast_fowl', 'raw_bear',
@@ -222,6 +228,13 @@ export const PICKER_ITEM_ALIASES = Object.freeze({
   handbook: Object.freeze(['book', 'guide', 'field book', 'manual']),
   compass: Object.freeze(['north', 'direction', 'navigation', 'needle']), // §102
   portal_gun: Object.freeze(['wormhole', 'teleport', 'warp', 'ray']), // §110.6
+  humvee: Object.freeze(['car', 'truck', 'jeep', 'army', 'military', 'drive']), // §111
+  tank: Object.freeze(['army', 'military', 'armour', 'gun', 'drive']),
+  helicopter: Object.freeze(['chopper', 'army', 'military', 'fly', 'aircraft']),
+  mg_belt: Object.freeze(['bullets', 'ammo', 'ammunition']),
+  tank_shell: Object.freeze(['ammo', 'ammunition', 'bullet']),
+  rocket: Object.freeze(['missile', 'ammo', 'ammunition']),
+  fuel_can: Object.freeze(['petrol', 'gas', 'diesel', 'oil']),
   flint_spear: Object.freeze(['javelin', 'throw', 'hunting']),
   // §100: the bows' own words are PICKER_TOOL_WORDS.bow; every arrow is found by "arrow" (its name), and by these
   ...Object.fromEntries(['stone_arrow', 'flint_arrow', 'copper_arrow', 'bronze_arrow', 'iron_arrow', 'steel_arrow']

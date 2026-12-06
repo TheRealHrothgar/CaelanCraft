@@ -191,13 +191,13 @@ describe('§100.2 main\'s draw path', () => {
     const right = body('  function survivalRight(mouse, dt) {');
     const latch = right.indexOf('controlLatch.press(hit, shift, latchEnv)');
     const book = right.indexOf('openBook()');
-    const drawn = right.indexOf('if (glassPlaceStep(mouse) || gunPlaceStep(mouse) || drawStep(mouse, dt)) {'); // §103: the glass looks first; §110.6: the gun fires
+    const drawn = right.indexOf('if (glassPlaceStep(mouse) || vehiclePlaceStep(mouse) || gunPlaceStep(mouse) || drawStep(mouse, dt)) {'); // §103: the glass looks first; §111: a vehicle is stood; §110.6: the gun fires
     expect(latch).toBeGreaterThan(0);
     expect(book).toBeGreaterThan(latch);
     expect(drawn).toBeGreaterThan(book);
     expect(drawn).toBeLessThan(right.indexOf('const act = useActionOf(stack);'));
     // Creative's frame and the debug handle's rightClick: the draw first, else the control latch or the place
-    expect(main).toContain('if (!glassPlaceStep(mouse) && !gunPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);\n'
+    expect(main).toContain('if (!glassPlaceStep(mouse) && !vehiclePlaceStep(mouse) && !gunPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);\n'
       + '      else if (!mouse.right) controlLatch.release();');
     expect(main).toContain("if (drawStep(mouse, dt)) return 'draw'; // §100\n      return rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);");
   });
@@ -251,6 +251,6 @@ describe('§99.4 × §100.2: the throw\'s words come before the tool\'s for the 
     // a brick likewise; while drawing, how to let go comes before all of it
     expect(hint).toContain('} else if (brickHit && !throwFirst) {');
     expect(hint.indexOf('if (draw.on) return drawHintText();')).toBeLessThan(hint.indexOf('const act = interactAction();'));
-    expect(hint.trimEnd().endsWith('return blockHintText() ?? drawHintText() ?? glassHintText() ?? gunHintText(); // §100: thrown by holding Place; §103 the glass; §110.6 the gun')).toBe(true);
+    expect(hint.trimEnd().endsWith('return vehicleHintText() ?? blockHintText() ?? drawHintText() ?? glassHintText() ?? gunHintText(); // §111 a vehicle; §100: thrown by holding Place; §103 the glass; §110.6 the gun')).toBe(true);
   });
 });

@@ -45,7 +45,7 @@ describe('the Compass: an item made at the Forge from iron', () => {
     expect(itemName('compass', 1)).toBe('Compass'); // one compass is "a Compass", never "a Compas"
     // the last of the materials but the Portal Gun (§110.6), before the food
     const materials = ITEM_KEYS.filter((k) => ITEMS[k].kind === 'material');
-    expect(materials.slice(-2)).toEqual(['compass', 'portal_gun']);
+    expect(materials[materials.indexOf('compass') + 1]).toBe('portal_gun'); // §111: the vehicles come after it
   });
 
   it('the recipe: at the Forge, a Wrought Iron Bar (the needle), a Copper Ingot (the case) and Glass Shards (the face), with a Bronze Hammer, 20 s', () => {

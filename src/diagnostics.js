@@ -187,12 +187,13 @@ function readSoundTestParam(params) {
   return t !== null && t.toLowerCase() === 'sounds';
 }
 
-/** @typedef {'vortex'|'circuits'|'wind'|'wind-rain'|'zombies'|'crowd'|'watcher'|'phantom'|'animals'|'animal-variants'|'animal-close'|'plants'|'fishing'|'bh-explode'|'bh-implode'|'bh-vortex'|'bh-big'|'bh-charged'|'bh-evaporate'|'bh-pair'|'bh-merge'|'portals'|'portals-closing'|'portal-gun'} SceneName */
+/** @typedef {'vortex'|'circuits'|'wind'|'wind-rain'|'zombies'|'crowd'|'watcher'|'phantom'|'animals'|'animal-variants'|'animal-close'|'plants'|'fishing'|'bh-explode'|'bh-implode'|'bh-vortex'|'bh-big'|'bh-charged'|'bh-evaporate'|'bh-pair'|'bh-merge'|'portals'|'portals-closing'|'portal-gun'|'vehicles'|'vehicle-humvee'|'vehicle-tank'|'vehicle-helicopter'} SceneName */
 /** Every `?scene=` (DESIGN-circuits §6.7, §101, §104, §69.1, §105, §106). */
 export const SCENE_NAMES = Object.freeze(/** @type {SceneName[]} */ ([
   'vortex', 'circuits', 'wind', 'wind-rain', 'zombies', 'crowd', 'watcher', 'phantom', 'animals', 'animal-variants', 'animal-close', 'plants', 'fishing',
   // §109: black holes staged in a chosen state; §110: wormholes
   'bh-explode', 'bh-implode', 'bh-vortex', 'bh-big', 'bh-charged', 'bh-evaporate', 'bh-pair', 'bh-merge', 'portals', 'portals-closing', 'portal-gun',
+  'vehicles', 'vehicle-humvee', 'vehicle-tank', 'vehicle-helicopter', // §111
 ]));
 
 /**
@@ -783,6 +784,7 @@ export function installDebugHandle(win, game) {
   // v0.11 (CONTRACTS §69): R on the targeted animal, and the horse being ridden
   handle.animalR = () => (game && typeof game.animalR === 'function' ? game.animalR() : false);
   handle.getRiding = () => (game && typeof game.getRiding === 'function' ? game.getRiding() : null);
+  handle.getVehicles = () => (game ? /** @type {*} */ (game).vehicleControl ?? null : null); // §111
   handle.useSelected = (dt) => (game && typeof game.useSelected === 'function' ? game.useSelected(dt) : null);
   // §88: what the zone of cell (q, r) holds ({ zone, biomes, water, kinds: { kind: { N, K, f, m, young, able } } }), and
   // every zone in memory advanced as if `days` game days had passed (births, young growing up, wanderers)

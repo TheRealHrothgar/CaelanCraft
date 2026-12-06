@@ -581,6 +581,35 @@ export function normalizePortalsJSON(raw, warnings = []) {
   return out;
 }
 
+/** §111: at most this many vehicle rows are kept (vehicles.VEHICLE_MAX). */
+const VEHICLE_ROWS_MAX = 12;
+const VEHICLE_KINDS = new Set(['humvee', 'tank', 'helicopter']);
+/**
+ * The saved vehicles (§111): rows [kind, x, y, z, yaw, hull, fuel, [rounds…]] — a known kind, finite numbers, at most eight
+ * non-negative integer rounds. Malformed rows are dropped with a warning, as are rows past VEHICLE_ROWS_MAX.
+ * @param {*} raw
+ * @param {string[]} [warnings]
+ * @returns {Array<[string, number, number, number, number, number, number, number[]]>}
+ */
+export function normalizeVehiclesJSON(raw, warnings = []) {
+  /** @type {Array<[string, number, number, number, number, number, number, number[]]>} */
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  let bad = 0;
+  for (const row of raw) {
+    const ok = Array.isArray(row) && VEHICLE_KINDS.has(row[0]) && row.slice(1, 7).length === 6 && row.slice(1, 7).every(Number.isFinite)
+      && out.length < VEHICLE_ROWS_MAX;
+    if (!ok) {
+      bad++;
+      continue;
+    }
+    const rounds = Array.isArray(row[7]) ? row[7].slice(0, 8).map((n) => (Number.isInteger(n) && n >= 0 ? Math.min(n, 200) : 0)) : [];
+    out.push([row[0], row[1], row[2], row[3], row[4], row[5], row[6], rounds]);
+  }
+  if (bad > 0) warnings.push(`vehicles: ${bad} malformed or surplus row${bad === 1 ? '' : 's'} dropped`);
+  return out;
+}
+
 /** §109.8: at most this many hole rows are kept (BLACK_HOLE_MAX_TRACKED), each with at most this many memory numbers. */
 const HOLES_MAX = 256;
 const HOLE_MEMORY_NUMBERS_MAX = 8192;
@@ -784,6 +813,11 @@ export function serializeSave(data) {
   if (data.portals != null) {
     const rows = normalizePortalsJSON(data.portals);
     if (rows.length > 0) /** @type {*} */ (out).portals = rows;
+  }
+  // §111: the vehicles (only when there is one)
+  if (data.vehicles != null) {
+    const rows = normalizeVehiclesJSON(data.vehicles);
+    if (rows.length > 0) /** @type {*} */ (out).vehicles = rows;
   }
   if (data.circuits != null) /** @type {*} */ (out).circuits = data.circuits !== false;
   if (data.circuitParts != null) {
@@ -1022,6 +1056,13 @@ export function deserializeSave(text) {
     else {
       const rows = normalizePortalsJSON(raw.portals, warnings);
       if (rows.length > 0) /** @type {*} */ (save).portals = rows;
+    }
+  }
+  if (raw.vehicles !== undefined) {
+    if (!Array.isArray(raw.vehicles)) warnings.push('vehicles: not a list, ignored');
+    else {
+      const rows = normalizeVehiclesJSON(raw.vehicles, warnings);
+      if (rows.length > 0) /** @type {*} */ (save).vehicles = rows;
     }
   }
   if (raw.holes !== undefined) {

@@ -78,6 +78,10 @@ import { Infall } from './infall.js';
 import { createVortexRenderer } from './vortexRenderer.js';
 import { Portals, reflect, lookVector, lookAngles, shotHold, PORTAL_GUN_KEY } from './portals.js';
 import { createPortalRenderer } from './portalRenderer.js';
+import { createVehicleControl } from './vehicleControl.js'; // §111
+import { VEHICLE_KEYS } from './vehicleData.js';
+import { createVehicleRenderer } from './vehicleRenderer.js';
+import { createVehicleHud } from './vehicleHud.js';
 import { CircuitStore, parsePartKey } from './circuitStore.js';
 import { Circuits } from './circuits.js';
 import { isControl, isIgnitable, isPart, partOf, partTip, inputFaceFromYaw, wavelengthOf } from './circuitParts.js';
@@ -1330,6 +1334,10 @@ export function boot(win, doc) {
   let vortexRenderer;
   /** @type {import('./portalRenderer.js').PortalRenderer} §110: the wormholes' mouths */
   let portalRenderer;
+  /** @type {ReturnType<typeof createVehicleRenderer>} §111 */
+  let vehicleRenderer;
+  /** @type {ReturnType<typeof createVehicleHud>} */
+  let vehicleHud;
   /** @type {import('./circuitRenderer.js').CircuitRenderer} the wiring and the circuit overlays (§4.11) */
   let circuitRenderer;
   /** @type {ReturnType<typeof createDevicePanel>} the device panel (§4.10) */
@@ -1381,6 +1389,7 @@ export function boot(win, doc) {
       const halfFloat = !!ext && typeof ext.has === 'function' && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'));
       portalRenderer = createPortalRenderer(renderer.three.scene, { halfFloat });
     }
+    vehicleRenderer = createVehicleRenderer(renderer.three.scene); // §111
     circuitRenderer = createCircuitRenderer(renderer.three.scene);
     // Pay the shader costs while the game loads (compile now, one hidden draw in the first frame), not on the frame the
     // first fire, fall or dust appears (§32, §34) — and only once every renderer that adds a light exists: the number of
@@ -1398,6 +1407,7 @@ export function boot(win, doc) {
     pennantRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     fishingRenderer?.prewarm(renderer.three.renderer, renderer.three.camera);
     vortexRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
+    vehicleRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     circuitRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     // The Watcher's figure too (§40.4) — only now: the scene's lights are part of every program's key, so compiling it
     // before the campfire and explosion PointLights existed built programs the first sighting could not use.
@@ -1405,6 +1415,7 @@ export function boot(win, doc) {
     phantomRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     avatarRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     hud = createHUD(doc, atlasCanvas);
+    vehicleHud = createVehicleHud(doc); // §111
     if (touchOn) hud.setHintWords(touchWords); // §97.2: "R: open" reads "Action: open" on a tablet
     controls = createControls(canvas, doc);
     if (touchOn) controls.setTouchMode(true); // touch (multiplayer §5, §95): no pointer lock; play holds a virtual one
@@ -1608,9 +1619,12 @@ export function boot(win, doc) {
       boom = 0;
       return cameraPose(player.x, eyeY, player.z, controls.yaw, controls.pitch, 'first', 0, camPose);
     }
-    const target = boomLength(world.getBlock, player.x, eyeY, player.z, controls.yaw, controls.pitch, viewMode);
+    // §111: aboard a vehicle the camera hangs further back, to see it all
+    const ey = eyeY + vehicleControl.camLift();
+    const target = boomLength(world.getBlock, player.x, ey, player.z, controls.yaw, controls.pitch, viewMode,
+      vehicleControl.riding() ? { length: vehicleControl.boomLength() } : undefined);
     boom = easeBoom(boom, target, dt);
-    return cameraPose(player.x, eyeY, player.z, controls.yaw, controls.pitch, viewMode, boom, camPose);
+    return cameraPose(player.x, ey, player.z, controls.yaw, controls.pitch, viewMode, boom, camPose);
   }
 
   /** @param {{ x: number, y: number, z: number }} cam @returns {boolean} the camera is under water (the fog and the tint) */
@@ -1647,8 +1661,9 @@ export function boot(win, doc) {
     v.x = player.x;
     v.y = player.y;
     v.z = player.z;
-    v.showModel = third && boom >= VIEW_BOOM_HIDE && !down;
-    v.showArm = !third && !down && !sleep.active && !spyglass.handHidden; // §103: the hand is away while the glass is up
+    const inside = vehicleControl.riding() !== null; // §111: the crew are inside
+    v.showModel = third && boom >= VIEW_BOOM_HIDE && !down && !inside;
+    v.showArm = !third && !down && !inside && !sleep.active && !spyglass.handHidden; // §103: the hand is away while the glass is up
     v.eyeX = player.x;
     v.eyeY = eyeY;
     v.eyeZ = player.z;
@@ -2388,6 +2403,55 @@ export function boot(win, doc) {
   let riding = null;
   /** Shift as it was last frame while riding (its press gets off) */
   let rideShift = false;
+  /** §111: the vehicles, their crews, guns and rounds */
+  const vehicleControl = createVehicleControl({
+    world: () => world,
+    player: () => player,
+    get controls() {
+      return controls;
+    },
+    get audio() {
+      return audio;
+    },
+    get particles() {
+      return particles;
+    },
+    survival: () => survival.inSurvival,
+    onServer: () => net !== null,
+    touch: () => touchOn,
+    count: (k) => pack.count(k),
+    take: (k, n) => {
+      pack.take(k, n);
+    },
+    heldKey: () => heldItemKey(),
+    useHeld: () => {
+      pack.consume(selected, 1);
+    },
+    drop: (k, n, x, y, z) => flyStacks([{ k, n }], x, y, z),
+    hasTool: (type, tier) => pack.hasTool(type, tier),
+    hint: (text, s) => showHint(text, s),
+    log: (text) => logLine(text),
+    volumeAt: (x, y, z) => (player ? Math.max(0, 1 - Math.hypot(x - player.x, y - player.y, z - player.z) / 60) : 0),
+    hitMob: (x0, y0, z0, x1, y1, z1) => looseHitMob(x0, y0, z0, x1, y1, z1),
+    strike: (target, power, fromX, fromZ) => strikeMob(target, power, fromX, fromZ),
+    mobs: () => vehicleMobs(),
+    burst: (x, y, z, radius) => !!blockPhysics && blockPhysics.explosions.queueBlast(x, y, z, radius),
+    smash: (q, y, r) => {
+      const id = world.getBlock(q, y, r);
+      if (!world.setBlock(q, y, r, BLOCK.AIR)) return false;
+      const [x, z] = hexToWorld(q, r);
+      particles.emit(getBlockDef(id).soundGroup === 'leaves' ? 'leaves' : 'dust', x, y + 0.5, z, 5, { id, spread: 0.6 });
+      audio.playBreak(getBlockDef(id).soundGroup, 0.5);
+      return true;
+    },
+    solidAt: (x, y, z) => looseEnv.solid(x, y, z),
+    liquidAt: (x, y, z) => looseEnv.liquid(x, y, z),
+    hurtPlayer: (n, cause) => hurt(n, cause),
+    getView: () => viewMode,
+    setView: (m) => {
+      viewMode = /** @type {*} */ (m);
+    },
+  });
   /** pigs held by a snare → the snare's cell (pigs.js only counts `trapped` down) */
   const snaredPigs = new Map();
   // §88: every animal lives in the world — the zones round the player are live, the rest sleep (populations.js).
@@ -2570,6 +2634,7 @@ export function boot(win, doc) {
   const mouthsTmp = [];
   /** portals.version at the last save */
   let savedPortalsVersion = 0;
+  let savedVehiclesVersion = 0;
   /** @type {import('./portals.js').Transit} reused by portals.transit */
   const portalTransit = { x: 0, y: 0, z: 0, n: [0, 1, 0], from: '', to: '' };
   /** A mouth's squared distance from the player (the nearest are drawn). */
@@ -3253,10 +3318,23 @@ export function boot(win, doc) {
       pigTarget = null;
       animalTarget = null;
     }
+    // §111: a vehicle in front of them, within arm's reach
+    const vehicleHit = vehicleControl.riding() || vehicleControl.vehicles.list.length === 0 ? null
+      : vehicleControl.vehicles.raycast(player.x, eyeY, player.z, dx, dy, dz, Math.min(REACH, zombieTarget ? zombieTarget.distance : mobReach));
+    vehicleControl.setTarget(vehicleHit);
+    if (vehicleHit) {
+      hit = null;
+      brickHit = null;
+      pigTarget = null;
+      animalTarget = null;
+      zombieTarget = null;
+      waterHit = null;
+    }
     // A lit barrel in front of all of them takes it from them (left-click puts it out).
-    const reach = zombieTarget ? zombieTarget.distance : mobReach;
+    const reach = vehicleHit ? vehicleHit.distance : zombieTarget ? zombieTarget.distance : mobReach;
     litTarget = blockPhysics ? blockPhysics.explosions.raycast(player.x, eyeY, player.z, dx, dy, dz, reach) : null;
     if (litTarget) {
+      vehicleControl.setTarget(null);
       hit = null;
       brickHit = null;
       pigTarget = null;
@@ -3275,6 +3353,10 @@ export function boot(win, doc) {
 
   function selectSlot(i) {
     if (!Number.isInteger(i) || i < 0 || i >= HOTBAR_SIZE) return;
+    if (vehicleControl.riding()) { // §111: aboard, the number keys (and a tablet's hotbar taps) change seats
+      vehicleControl.seat(i);
+      return;
+    }
     selected = i;
     hud.setSelected(i);
     // §4.6: a Spark Transmitter in the hand is the pocket key.
@@ -3699,7 +3781,12 @@ export function boot(win, doc) {
     if (zombieTarget) return strikeInReach(zombieTarget) ? 'Zombie · click: hit it' : tooFarHint('Zombie');
     // §5.5: Creative breaking is instant, so a cell holding survival items is protected (and says why).
     if (hit && isProtectedCell(hit)) return HINT.protectedCell;
-    return blockHintText() ?? drawHintText() ?? glassHintText() ?? gunHintText(); // §100: thrown by holding Place; §103 the glass; §110.6 the gun
+    return vehicleHintText() ?? blockHintText() ?? drawHintText() ?? glassHintText() ?? gunHintText(); // §111 a vehicle; §100: thrown by holding Place; §103 the glass; §110.6 the gun
+  }
+
+  /** §111: the vehicle under the crosshair, and what the thing in hand does to it. */
+  function vehicleHintText() {
+    return vehicleControl.hintText();
   }
 
   /** The circuit part, Powder Keg, Black Hole and Rune Block hints (both modes, §4.9, §3.3). */
@@ -4701,6 +4788,47 @@ export function boot(win, doc) {
     }
   }
 
+  /**
+   * §111: what a vehicle's round, its blast or its bumper does to a creature. A tame one and (Creative) any animal is only
+   * shoved, as by a thrown stone. @param {{ kind: string, mob: * }} target
+   */
+  function strikeMob(target, power, fromX, fromZ) {
+    const real = survival.inSurvival;
+    const b = target.mob;
+    if (target.kind === 'zombie') {
+      if (!zombies.list.includes(b)) return;
+      const res = zombies.hit(b, fromX, fromZ, Math.max(1, power));
+      if (res === 'ko') {
+        zombieGone(b, 'ko');
+        if (real) flyStacks(zombieDrops(b), b.x, b.y + ZOMBIE_HEIGHT / 2, b.z);
+      } else if (res === 'hit') audio.playZombieHurt(zombieVolume(b));
+    } else if (target.kind === 'animal') {
+      if (!animals.list.includes(b) || b === riding) return;
+      const res = animals.wound(b, real && !b.tamed && isBodyAnimal(b) ? power : 0, fromX, fromZ);
+      if (res === 'dead') animalDied(b, real);
+      else if (res === 'hit') animalVoice(b, 1);
+    } else {
+      if (!pigs.list.includes(b)) return;
+      if (real && !b.tamed) {
+        const res = pigs.wound(b, power, fromX, fromZ);
+        if (res === 'dead') {
+          particles.emit('dust', b.x, b.y + 0.45, b.z, 22, { color: [0.66, 0.57, 0.57], spread: 0.45 });
+          flyStacks(youngDrops(b, rollMobDrops('pig', Math.random)), b.x, b.y + 0.45, b.z);
+        }
+        audio.playSqueal(zombieVolume(b));
+      } else if (pigs.hit(b, fromX, fromZ)) audio.playSqueal(zombieVolume(b));
+    }
+  }
+
+  /** §111: the creatures a vehicle or a blast may reach, as strikeMob's targets. */
+  function vehicleMobs() {
+    const out = [];
+    for (const z of zombies.list) if (world.hasChunkAt(z.x, z.z)) out.push({ kind: 'zombie', mob: z });
+    for (const p of pigs.list) if (world.hasChunkAt(p.x, p.z)) out.push({ kind: 'pig', mob: p });
+    for (const a of animals.list) if (isBodyAnimal(a) && a !== riding && world.hasChunkAt(a.x, a.z)) out.push({ kind: 'animal', mob: a });
+    return out;
+  }
+
   /** One step of the loose items: only Survival collects real items; ghosts fly in either mode. */
   function stepLoose(dt) {
     if (loose.count === 0) return;
@@ -5152,6 +5280,15 @@ export function boot(win, doc) {
     return glassHint(spyglass, touchOn);
   }
 
+  /** §111: Place with a vehicle in hand stands it on the ground. @returns {boolean} Place was this */
+  function vehiclePlaceStep(mouse) {
+    if (!VEHICLE_KEYS.includes(heldItemKey() ?? '')) return false;
+    draw.cancel();
+    const shift = controls.isDown('ShiftLeft') || controls.isDown('ShiftRight');
+    if (controlLatch.on || (!!mouse.rightPressed && !!hit && !shift && latchEnv.isControl(hit.blockId))) return false;
+    return vehicleControl.placeStep(mouse);
+  }
+
   /**
    * §110.6: Place with the Portal Gun in hand fires it (both modes), once a press. A press on a circuit control without
    * Shift, and the hold the control latch keeps on it, are left to the control. @returns {boolean} Place was this
@@ -5253,6 +5390,8 @@ export function boot(win, doc) {
   /** Instant damage (§9.5 hurt): only while Survival is active; a lethal one only sets pendingDeath (never die() here). */
   function hurt(amount, cause) {
     if (!survival.active || !(amount > 0)) return;
+    // §111: aboard, the hull takes what strikes from outside
+    if ((cause === 'zombie' || cause === 'bear' || cause === 'blast' || cause === 'log' || cause === 'crush') && vehicleControl.shield(amount)) return;
     if (survival.damage(amount, cause)) {
       pendingDeath ??= cause; // die() closes the book itself without resuming play (no pointer lock under the death screen)
       return;
@@ -5287,6 +5426,7 @@ export function boot(win, doc) {
   function die(cause) {
     loose.release(); // §60: what was flying to the player falls where it is
     if (riding) dismountHorse();
+    if (vehicleControl.riding()) vehicleControl.leave(); // §111
     // 1. The screen open over the running world: the pack screen (its cursor stack goes back first; overflow is lost), the
     // field book, or the device panel (its label flushes as it closes; its key capture goes with it).
     const open = screenClosedOnDeath(state);
@@ -5566,7 +5706,7 @@ export function boot(win, doc) {
       const need = canHarvest(brickHit.blockId, tool) ? digSlowHint(digState, brickDigTarget(brickHit), tool) : harvestHint(brickHit.blockId);
       if (need) return need;
     }
-    return blockHintText() ?? drawHintText() ?? glassHintText() ?? gunHintText(); // §100: thrown by holding Place; §103 the glass; §110.6 the gun
+    return vehicleHintText() ?? blockHintText() ?? drawHintText() ?? glassHintText() ?? gunHintText(); // §111 a vehicle; §100: thrown by holding Place; §103 the glass; §110.6 the gun
   }
 
   /**
@@ -6281,7 +6421,7 @@ export function boot(win, doc) {
       if (mouse.rightPressed) openBook(); // §14.2: RMB opens it at once, no hold
       return;
     }
-    if (glassPlaceStep(mouse) || gunPlaceStep(mouse) || drawStep(mouse, dt)) {
+    if (glassPlaceStep(mouse) || vehiclePlaceStep(mouse) || gunPlaceStep(mouse) || drawStep(mouse, dt)) {
       // §103: the Spyglass in hand: Place held looks through it. §100: a spear or a bow in hand: Place draws it back, and
       // letting go throws or shoots
       useState.step(dt, null, false);
@@ -6777,6 +6917,7 @@ export function boot(win, doc) {
       // v0.10 (DESIGN-circuits §6.4): the two switches and the configured parts (storage orders them after containers).
       blackholes: blackHoles.enabled,
       holes: blackHoles.exportHoles(), // §109.8: masses, charges and memories (storage omits an empty list)
+      vehicles: vehicleControl.vehicles.export(), // §111 (omitted when there are none)
       portals: portals.export(), // §110.4: the generators' order and snaps (omitted when there are none; never a shot)
       circuits: circuits ? circuits.enabled : true,
       circuitParts: circuitStore.export(),
@@ -6855,7 +6996,7 @@ export function boot(win, doc) {
       || watcher.lastNight !== savedWatcherNight
       // v0.10 (§6.6 step 11): a configured part, or the circuits / black holes switch
       || circuitStore.version !== savedPartsVersion || blackHoles.switchVersion !== savedBlackHoleSwitch || blackHoles.stateVersion !== savedHoleState
-      || portals.version !== savedPortalsVersion
+      || portals.version !== savedPortalsVersion || vehicleControl.vehicles.version !== savedVehiclesVersion
       || (circuits !== null && circuits.switchVersion !== savedCircuitSwitch);
     // Survival (§9.5 step 13): an active survival saves every interval (the vitals change all the time), and any change of
     // the mode, the pack, the containers or the fire spots saves too.
@@ -6871,6 +7012,7 @@ export function boot(win, doc) {
     savedBlackHoleSwitch = blackHoles.switchVersion;
     savedHoleState = blackHoles.stateVersion;
     savedPortalsVersion = portals.version;
+    savedVehiclesVersion = vehicleControl.vehicles.version;
     savedCircuitSwitch = circuits ? circuits.switchVersion : 0;
   }
 
@@ -7040,6 +7182,10 @@ export function boot(win, doc) {
     // §110: the generators (from the edits), their order and tuning (from the save), the world's seed for the loose ends
     portals.setWorld(world.seed, (q, r) => loadedWorld.getSurfaceHeight(q, r));
     portals.load(world.edits, restoring ? restoring.portals : null);
+    vehicleControl.clear(); // §111
+    vehicleControl.vehicles.load(restoring ? restoring.vehicles : null);
+    savedVehiclesVersion = vehicleControl.vehicles.version;
+    blockPhysics.explosions.onBlast = (x, y, z, r) => vehicleControl.blast(x, y, z, r);
     savedPortalsVersion = portals.version;
     circuits.loadFromEdits(world.edits); // after the holes, settling (§4.7)
     resetCircuitSession();
@@ -7378,6 +7524,7 @@ export function boot(win, doc) {
     }
     if (name.startsWith('bh-')) return buildHoleScene(name.slice(3), fx, fz, feet); // §109
     if (name === 'portals' || name === 'portals-closing' || name === 'portal-gun') return buildPortalScene(fx, fz, feet, name === 'portals', name === 'portal-gun'); // §110
+    if (name === 'vehicles' || name.startsWith('vehicle-')) return buildVehicleScene(name.slice(8)); // §111
     if (name === 'wind' || name === 'wind-rain') return buildWindScene(fx, fz, feet, name === 'wind-rain');
     if (name === 'zombies' || name === 'crowd' || name === 'watcher' || name === 'phantom') return buildFigureScene(name, fx, fz);
     if (Object.hasOwn(ANIMAL_SCENES, name)) return buildAnimalScene(fx, fz, feet, /** @type {'animals'|'animal-variants'|'animal-close'} */ (name));
@@ -7852,6 +7999,10 @@ export function boot(win, doc) {
     circuitStore.clear();
     blackHoles.clear();
     portals.clear(); // §110
+    vehicleControl.clear(); // §111
+    vehicleHud.show(null);
+    vehicleHud.ring(null);
+    vehicleRenderer.sync([], [], 0);
     portalAnchorCount = 0;
     resetCircuitSession();
   }
@@ -8161,6 +8312,7 @@ export function boot(win, doc) {
       player.landSpeed = 0;
       teleportFrame = true;
       if (survival.inSurvival) survival.fallGrace = true;
+      if (vehicleControl.riding()) vehicleControl.leave(true); // §111: … and the vehicle
       if (riding) {
         animals.dismount(riding); // a teleport leaves the horse behind
         riding = null;
@@ -8207,6 +8359,7 @@ export function boot(win, doc) {
         return null;
       }
       if (glassPlaceStep(mouse)) return 'glass'; // §103
+      if (vehiclePlaceStep(mouse)) return 'vehicle'; // §111
       if (gunPlaceStep(mouse)) return 'gun'; // §110.6
       if (drawStep(mouse, dt)) return 'draw'; // §100
       return rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);
@@ -8248,6 +8401,7 @@ export function boot(win, doc) {
     /** §69: R on the animal under the crosshair (feed, shear, ride, sit), and the horse being ridden. */
     animalR: () => animalR(),
     getRiding: () => riding,
+    vehicleControl, // §111
     // §91: the view and the avatar (probes and screenshots); nothing is stored
     getView: () => viewMode,
     setView(mode) {
@@ -8730,6 +8884,58 @@ export function boot(win, doc) {
     return powered
       ? { ok: true, message: 'two joined Portal Generators (the first two placed) and one unpaired ahead, each on a battery' }
       : { ok: true, message: 'three Portal Generators with no power ahead: their wormholes are collapsing' };
+  }
+
+  /**
+   * §111 `?scene=vehicles` (screenshots; `?ahead=` metres, default 11): the three vehicles side by side ahead, on a levelled
+   * strip. `?scene=vehicle-humvee|tank|helicopter`: aboard one — the gunner's seat where it has one, the helicopter in the air.
+   * @param {string} which  '' or a kind
+   */
+  function buildVehicleScene(which) {
+    const V = vehicleControl.vehicles;
+    const [fx, fz] = yawToForward(controls.yaw);
+    const feet = Math.floor(player.y + 1e-3);
+    const ahead = Number.isFinite(params.ahead) ? /** @type {number} */ (params.ahead) : 11;
+    /** a round of flat ground, `y` its top */
+    const level = (x, z, radius, y) => {
+      const [q0, r0] = worldToHex(x, z);
+      const n = Math.ceil(radius) + 1;
+      for (let q = q0 - n * 2; q <= q0 + n * 2; q++) {
+        for (let r = r0 - n * 2; r <= r0 + n * 2; r++) {
+          const [cx, cz] = hexToWorld(q, r);
+          if (Math.hypot(cx - x, cz - z) > radius || !world.hasChunkAtCell(q, r)) continue;
+          for (let k = y; k < Math.min(WORLD_HEIGHT, y + 12); k++) if (world.getBlock(q, k, r) !== BLOCK.AIR) world.setBlock(q, k, r, BLOCK.AIR);
+          for (let k = y - 1; k > y - 4 && k > 0; k--) {
+            if (!isSolid(world.getBlock(q, k, r))) world.setBlock(q, k, r, k === y - 1 ? BLOCK.GRASS_BLOCK : BLOCK.DIRT);
+          }
+        }
+      }
+    };
+    if (which && !VEHICLE_KEYS.includes(which)) return { ok: false, message: 'no such vehicle' };
+    if (which) {
+      const x = player.x + fx * 6;
+      const z = player.z + fz * 6;
+      level(x, z, 16, feet);
+      const res = V.place(which, x, feet, z, controls.yaw, world.getBlock);
+      if (!res.ok) return { ok: false, message: res.message };
+      if (which === 'helicopter') {
+        res.vehicle.y += 14;
+        res.vehicle.rotor = 1;
+        res.vehicle.onGround = false;
+      }
+      vehicleControl.boardNow(res.vehicle, which === 'tank' ? 1 : 0);
+      return { ok: true, message: `aboard the ${which}` };
+    }
+    const placed = [];
+    for (const [k, side, along] of /** @type {Array<[string, number, number]>} */ ([['humvee', -6.5, 0], ['tank', 0, 1], ['helicopter', 8.5, 3]])) {
+      const x = player.x + fx * (ahead + along) - fz * side;
+      const z = player.z + fz * (ahead + along) + fx * side;
+      level(x, z, k === 'helicopter' ? 8 : 6, feet);
+      const res = V.place(k, x, feet, z, controls.yaw + 2.5, world.getBlock);
+      if (!res.ok) return { ok: false, message: `${k}: ${res.message}` };
+      placed.push(k);
+    }
+    return { ok: true, message: `${placed.join(', ')} ahead` };
   }
 
   /**
@@ -9239,7 +9445,7 @@ export function boot(win, doc) {
     knockHurtThisFrame = false;
 
     // Flight is Creative's (§0): in Survival the toggle is consumed and ignored.
-    if (controls.consumeFlyToggle() && !SV) {
+    if (controls.consumeFlyToggle() && !SV && !vehicleControl.riding()) {
       player.flying = !player.flying;
       player.vy = 0;
     }
@@ -9264,11 +9470,12 @@ export function boot(win, doc) {
     if (controls.consumePressed('KeyM')) hud.showSaveToast(audio.toggleMuted() ? 'Sound muted' : 'Sound on');
     if (controls.consumePressed('KeyV')) cycleView(); // §91: first person → behind → in front
     // §60: Q drops the item in hand (Shift: the whole stack), G throws one.
-    if (controls.consumePressed('KeyQ')) {
+    const aboard = vehicleControl.riding() !== null; // §111
+    if (controls.consumePressed('KeyQ') && !aboard) {
       const res = handAction('drop', controls.isDown('ShiftLeft') || controls.isDown('ShiftRight') ? 'all' : 1);
       if (!res.ok && res.loud) logLine(res.message);
     }
-    if (controls.consumePressed('KeyG')) {
+    if (controls.consumePressed('KeyG') && !aboard) {
       const res = handAction('throw', 1);
       if (res.ok) avatarSwing(); // §91
       else if (res.loud) logLine(res.message);
@@ -9276,12 +9483,12 @@ export function boot(win, doc) {
 
     const mouse = controls.consumeMouse();
     // §103: while the Spyglass is up the wheel steps its power (2×, 4×, 8×); else it picks the hotbar slot
-    if (mouse.wheel !== 0 && !spyglass.wheel(mouse.wheel)) selectSlot(wheelSlot(selected, mouse.wheel));
+    if (mouse.wheel !== 0 && !spyglass.wheel(mouse.wheel) && !aboard) selectSlot(wheelSlot(selected, mouse.wheel));
 
     const rPressed = controls.consumePressed('KeyR');
     const shift = controls.isDown('ShiftLeft') || controls.isDown('ShiftRight');
     // §69: R on an animal or a snare comes first, sneaking or not (you sneak up to feed and to shear).
-    if (rPressed && (animalR() || snareR())) {
+    if (rPressed && (vehicleControl.rStep() || animalR() || snareR())) { // §111: a vehicle first (aboard: get out)
       // handled
     } else if (rPressed && shift) {
       editTarget(); // a part's device panel (§4.10) or a rune's editor
@@ -9304,7 +9511,11 @@ export function boot(win, doc) {
     }
 
     // Interaction uses the hit computed at the end of the previous frame (what the highlight showed).
-    if (SV) {
+    if (vehicleControl.riding()) {
+      vehicleControl.driveStep(input, mouse, dt); // §111
+    } else if (vehicleControl.digStep(mouse, shift)) {
+      // a click on a vehicle: nothing behind it is dug (Shift packs it up)
+    } else if (SV) {
       // §6.1 strike or hold to dig; §5.3 / §4.5 place or hold to use; middle mouse only selects (never conjures).
       survivalLeft(mouse, dt);
       if (state !== st0) return;
@@ -9315,7 +9526,7 @@ export function boot(win, doc) {
       leftMouseStep(leftHold, mouse, dt, leftEnv); // a press breaks (or snuffs a burning keg); held, it repeats
       // §4.9: right-click operates a control (Shift: places against it), with the control latch; else it places.
       // §100: with a spear or a bow in hand it draws instead (and throws when let go); §103 the Spyglass looks
-      if (!glassPlaceStep(mouse) && !gunPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);
+      if (!glassPlaceStep(mouse) && !vehiclePlaceStep(mouse) && !gunPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);
       else if (!mouse.right) controlLatch.release();
       if (mouse.middlePressed) pickTargeted();
     }
@@ -9339,7 +9550,7 @@ export function boot(win, doc) {
     stepRide(input, dt);
     // §93: the player collides with the bricks exactly (and also when bodies push it: the lookup rides on the state).
     player.brickLookup = world.bricks.getBlock;
-    if (!riding && world.hasChunkAt(player.x, player.z)) stepPlayer(player, input, world.getBlock, dt, world.bricks.getBlock);
+    if (!riding && !vehicleControl.riding() && world.hasChunkAt(player.x, player.z)) stepPlayer(player, input, world.getBlock, dt, world.bricks.getBlock);
     // On a server (DESIGN-multiplayer §4, phase 1) the world's own life is the server's: only the player moves here.
     if (!net) {
       stepBlackHoles(dt);
@@ -9350,6 +9561,7 @@ export function boot(win, doc) {
       if (sceneHold) holdScene(); // §69.1: the lineup stays put for its screenshot
       stepZombies(dt);
       stepWatcher(dt);
+      vehicleControl.step(dt); // §111: they move, and their rounds fly, before the physics step that bursts them
       stepBlockPhysics(dt);
       stepCampfires(dt);
       stepCircuits(dt); // v0.10 (§6.6 step 10): the circuit tick and the infall
@@ -9366,13 +9578,13 @@ export function boot(win, doc) {
     // Bodies collide, push and stand on each other once everything has moved (CONTRACTS §31). Pigs in unloaded
     // chunks are frozen and stay out of it; lit barrels (explosions.js) take part against the player and pigs.
     bodies.length = 0;
-    if (!riding) bodies.push(player); // a rider sits in the horse's own (taller) body
+    if (!riding && !vehicleControl.riding()) bodies.push(player); // a rider sits in the horse's own (taller) body
     for (const pig of pigs.list) if (world.hasChunkAt(pig.x, pig.z)) bodies.push(pig);
     for (const a of animals.list) if (isBodyAnimal(a) && world.hasChunkAt(a.x, a.z)) bodies.push(a);
     for (const zb of zombies.list) if (world.hasChunkAt(zb.x, zb.z)) bodies.push(zb);
     if (blockPhysics) blockPhysics.bodies(bodies);
     if (bodies.length > 1) resolveBodies(bodies, world.getBlock);
-    const stuck = riding ? NOT_STUCK : unstickPlayer();
+    const stuck = riding || vehicleControl.riding() ? NOT_STUCK : unstickPlayer();
     stepLoose(dt); // §60: after the bodies moved, so a drop flies at where the player now is
     // §2.4 crush: falling ground lifted the player — not on a teleport frame, under fall grace, or on top of a knock.
     if (stuck.lifted > 0 && survival.active && !survival.fallGrace && !teleportFrame && !knockHurtThisFrame) {
@@ -9400,6 +9612,16 @@ export function boot(win, doc) {
     world.update(player.x, player.z);
     updateHit();
     autosaveTick(dt);
+  }
+
+  /** §111: the vehicles, their rounds in flight, the panel aboard and the ring where the gun points. */
+  function renderVehicles(dt) {
+    const playing = /** @type {string} */ (state) === STATE.PLAYING;
+    vehicleRenderer.sync(vehicleControl.vehicles.list, vehicleControl.vehicles.shots, playing ? dt : 0);
+    vehicleHud.show(playing ? vehicleControl.hudView() : null);
+    const pt = playing ? vehicleControl.gunPoint() : null;
+    const s = pt ? vehicleRenderer.screenOf(pt, renderer.three.camera) : null;
+    vehicleHud.ring(s ? { x: (s[0] * 0.5 + 0.5) * (win.innerWidth || 1), y: (0.5 - s[1] * 0.5) * (win.innerHeight || 1) } : null);
   }
 
   /** Camera, sky, highlight, HUD and the draw — every state that has a player. */
@@ -9452,6 +9674,7 @@ export function boot(win, doc) {
     drawAvatar(dt, live, eyeY);
     if (net || remoteRenderer.count() > 0) remoteRenderer.sync(remotes, netNow(), dt); // the other players, live under menus too
     renderCircuitsAndVortices(dt, eyeY, live);
+    renderVehicles(dt);
     renderer.setHighlight(hit);
     renderer.setBrickHighlight(brickHit); // §93
     const SV = survival.inSurvival;
@@ -9749,6 +9972,9 @@ export function boot(win, doc) {
     rainRenderer.dispose();
     vortexRenderer.dispose();
     portalRenderer.dispose();
+    vehicleRenderer.dispose();
+    vehicleControl.dispose();
+    vehicleHud.dispose();
     circuitRenderer.dispose();
     zombieRenderer.dispose();
     zombies.clear();

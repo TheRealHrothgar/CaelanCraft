@@ -9923,3 +9923,67 @@ about 4.5 s after — 9.5 … 15.5 s from shot to nothing. A shot whose wormhole
 
 Not covered by a test: main's `gunPlaceStep`, `firePortalGun` and the hint (the staged scene and stills only). On a
 server (phase 1) shots are the shooter's own: other players do not see them.
+
+## 111. Vehicles: the Humvee, the Tank and the Helicopter — `src/vehicleData.js`, `src/vehicles.js`, `src/vehicleModels.js`, `src/vehicleSounds.js` (PURE, new), `src/vehicleControl.js` (new), `src/vehicleRenderer.js` (three, new), `src/vehicleHud.js` (DOM, new), `src/explosions.js`, `src/items.js`, `src/crafting.js`, `src/itemArt.js`, `src/purpose.js`, `src/pickerModel.js`, `src/buildTree.js`, `src/handbook.js`, `src/storage.js`, `src/types.js`, `src/diagnostics.js`, `src/main.js`, `src/styles.css`
+
+The user's request: "a militaristic element. The player can craft and operate humvees, tanks, and helicopters. Tanks and helicopters
+give access to crew served weapons systems." Humvees carry no gun. Everything here works in single player only (§111.7).
+
+### 111.1 One model (`vehicleData.js`, `vehicles.js`)
+
+- A vehicle is a mass, an engine power, a grip `mu`, a rolling coefficient and a mass factor `spin` (what it must spin up), and
+  for the helicopter a rotor's radius and inertia. Nothing is tuned per behaviour:
+  - drive = min(P / |v|, μ·m·g) ÷ (m·spin), weaker in reverse, fading to nothing at the governed speed `top`;
+  - rolling c·m·g, drag k·v² (on the ground from the box's face; in the air such that the lean's push is used up at `top`), braking
+    and sideways slip are the grip again (`BRAKE_SHARE`, `COAST_SHARE` of μ·g: the engine also holds it on a bank);
+  - weight m·g along the contacts' plane: `pitch` and `roll` are the plane through six contacts (front, middle, rear, each side);
+  - rotor: thrust ≤ ∛(P²·2ρA) × rotor² (and thinner air above y 108, none past 138); hands off the stick it holds itself up and
+    leans against its own drift until it hovers. Hull contact when the skids touch rests on the HIGHEST ground under them.
+- Power is scaled to the world's gravity (28 m/s² against 9.81): `groundPower` by g, `rotorPower` by g^1.5. Two stated
+  concessions: `top` is a governor, and muzzle velocities are drawn in (a round is seen, and lands in the loaded world).
+- A wall is struck (`hullCells` on the box's outline, 0.45 m apart, between `step` above the contacts' plane and the roof; past the
+  outermost contact the plane runs level). `step` (1.05 m) is climbed. Only leaves (400 J) and logs (250 kJ) give way (`ramEnergy`;
+  ½mv² ≥ the cost, which is taken off); every other block stops it. A crash costs hull from 14 J/kg, all of it at 160 J/kg over.
+- Water deeper than `ford` stops the engine. Fuel is seconds of full power (Creative: never used).
+
+### 111.2 Crews and weapons
+
+- Seats: Humvee driver and three passengers; Tank driver, gunner (cannon and coaxial machine gun), commander (heavy machine gun on
+  its own ring); Helicopter pilot (rockets), nose gunner, left and right door gunners. The number keys (a tablet's hotbar taps)
+  take a seat. Anyone aboard drives; alone, every seat is served by the one person.
+- A gun turns at its own rate, stays in its arc and follows the hull's lean (`aim`, `muzzleOf`); aboard, each is trained on the point
+  70 m out along the look (`aimFrom`), and a ring shows where it really points.
+- A round takes an item of its feed (Creative: free) and a `reload` first. A crew-served gun (`crew` ≥ 2) short of hands reloads
+  `SHORT_CREW` (1.4) times slower for each missing one: the cannon (crew 3) alone takes 3 s × 1.96.
+- Guns heat, stop at 1 and fire again below 0.4; recoil is the round's momentum. A round flies by gravity (a rocket by its motor
+  first), is tested against creatures, vehicles and cells along 0.4 m steps and ends at 5 s or at the edge of the loaded world.
+- The shell's and the rocket's filling make a crater by the kegs' law, R = 3.5·∛(kg / 10): `Explosions.queueBlast` → `detonate` in the
+  next physics step, inside an undoable event of its own (so `undo` refills it). Creatures within 1.8 R are struck by the blast.
+  `explosions off` leaves only the puff.
+
+### 111.3 Placing, boarding, mending, packing up (`vehicleControl.js`)
+
+Place with a vehicle in hand stands it clear of the player (the first of nine spots ahead; Survival spends it: a quarter of fuel and
+no rounds; Creative: the guns come loaded). R boards (view `behind`, the camera hung `lift` above the eye; the player's own view comes back on getting
+out), R gets out beside it. R with a Fuel Can: half a tank; with a Steel Plate: a fifth of the hull. A click on a
+vehicle digs nothing behind it; Shift and a click packs it up (Survival: a steel hammer) with the rounds it holds. Aboard, zombies,
+bears, blasts, logs and crushes cost hull instead of the player (`shield`); the hull at 0 bursts (by its fuel), drops steel plate in
+Survival and puts the crew out (6 damage). A vehicle over 3 m/s knocks creatures aside, each once per 0.6 s. A teleport or a death
+takes the player out of it.
+
+### 111.4–111.6 Screen, look, sound
+
+The panel (`#vehicle-hud`: hull, fuel, speed, seats, guns with their reload or heat, keys) and the ring are drawn only aboard and
+while playing. Models are code (`vehicleModels.js`: boxes and prisms, painted camouflage × vertex colour, wheels and barrels `keep`
+round); a hit flashes. Engines and guns are recipes in circuitSounds' format.
+
+### 111.7 What is not done
+
+On a server vehicles are refused ("Vehicles do not work on a server yet"): the server's world has no vehicles, so nobody else can take
+a seat: one player serves every gun, so a crew-served gun always loads at its short-crew pace. Not driven in a browser by hand: the iPad controls aboard, the sounds, and a play in real Survival from the Work
+Stump to a Tank.
+
+### 111.8 Saves
+
+`vehicles` (optional): rows `[kind, x, y, z, yaw, hull, fuel, [rounds…]]`, at most 12 (`normalizeVehiclesJSON`; dropped rows warn). Crews
+are never saved. Autosave: the vehicles' `version`.

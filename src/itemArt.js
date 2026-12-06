@@ -1259,6 +1259,98 @@ const MATERIAL_PAINTERS = {
     ic.set(6, 12, 0xd2a845); // the trigger
     ic.ellipse(13, 7.5, 2.4, 3.4, (x, y, u, v) => (u * u + v * v < 0.2 ? 0xc8fff6 : 0x3fe0d0)); // the muzzle's light
   },
+  // §111 the vehicles: chunky side views in drab green and steel
+  steel_plate(ic) {
+    ic.rect(2, 4, 13, 11, 0x7c858f);
+    ic.rect(2, 4, 13, 4, 0xa9b2bb);
+    ic.rect(2, 11, 13, 11, 0x565e68);
+    for (const [x, y] of [[4, 6], [11, 6], [4, 9], [11, 9]]) ic.set(x, y, 0x4a515a);
+  },
+  engine(ic) {
+    ic.rect(2, 5, 13, 12, 0x5b636d);
+    ic.rect(2, 5, 13, 5, 0x8a939e);
+    for (const x of [3, 6, 9]) ic.rect(x, 2, x + 1, 5, 0x9aa3ad);
+    ic.rect(4, 8, 11, 10, 0xb8732f);
+    ic.ellipse(12.5, 10.5, 2, 2, () => 0x2d3238);
+  },
+  wheel(ic) {
+    ic.ellipse(7.5, 7.5, 6, 6, (x, y, u, v) => (u * u + v * v > 0.45 ? 0x24272b : u * u + v * v > 0.12 ? 0x7d858e : 0x30353b));
+  },
+  track(ic) {
+    ic.rect(1, 6, 14, 12, 0x33383e);
+    for (let x = 1; x <= 13; x += 3) ic.rect(x, 5, x + 1, 13, 0x5e6670);
+    for (const x of [4, 8, 12]) ic.ellipse(x, 9, 1.5, 1.5, () => 0x8c949d);
+  },
+  rotor(ic) {
+    ic.rect(1, 3, 14, 4, 0x3a4149);
+    ic.rect(1, 3, 14, 3, 0x8c949d);
+    ic.rect(7, 2, 8, 9, 0x5b636d);
+    ic.rect(5, 9, 10, 12, 0x6b7560);
+  },
+  machine_gun(ic) {
+    ic.rect(1, 7, 13, 8, 0x41474f);
+    ic.rect(13, 6, 14, 8, 0x2b3036);
+    ic.rect(3, 9, 5, 12, 0x6a4a2a);
+    ic.rect(7, 9, 9, 10, 0x5b636d);
+    ic.rect(1, 6, 5, 6, 0x6b747e);
+  },
+  cannon(ic) {
+    ic.rect(1, 6, 14, 8, 0x4d5560);
+    ic.rect(1, 6, 14, 6, 0x7a848f);
+    ic.rect(12, 5, 14, 9, 0x353c45);
+    ic.rect(1, 9, 5, 11, 0x4d5560);
+  },
+  fuel_can(ic) {
+    ic.rect(3, 5, 12, 14, 0xb8462f);
+    ic.rect(3, 5, 12, 5, 0xd8664a);
+    ic.rect(5, 3, 7, 4, 0x39424c);
+    ic.rect(9, 3, 11, 4, 0x39424c);
+    ic.rect(6, 9, 9, 10, 0xf0d070);
+  },
+  mg_belt(ic) {
+    for (const y of [3, 6, 9, 12]) {
+      ic.rect(2, y, 13, y + 1, 0x7a5a2c);
+      for (let x = 2; x <= 12; x += 2) ic.rect(x, y, x, y + 1, 0xd2a845);
+    }
+  },
+  tank_shell(ic) {
+    ic.rect(6, 2, 9, 3, 0x565e68);
+    ic.rect(6, 4, 9, 9, 0x7a848f);
+    ic.rect(5, 9, 10, 13, 0xd2a845);
+    ic.rect(5, 13, 10, 13, 0x9a7422);
+  },
+  rocket(ic) {
+    ic.rect(6, 2, 9, 4, 0xb8462f);
+    ic.rect(6, 4, 9, 11, 0x9aa3ad);
+    ic.rect(4, 10, 5, 13, 0x565e68);
+    ic.rect(10, 10, 11, 13, 0x565e68);
+    ic.rect(7, 13, 8, 14, 0xf0a030);
+  },
+  humvee(ic) {
+    ic.rect(1, 7, 14, 11, 0x6c7448);
+    ic.rect(4, 4, 11, 7, 0x7d8757);
+    ic.rect(6, 5, 9, 6, 0xbfe0e8);
+    ic.rect(1, 7, 14, 7, 0x8a9362);
+    ic.ellipse(4, 12, 2, 2, () => 0x24272b);
+    ic.ellipse(11, 12, 2, 2, () => 0x24272b);
+  },
+  tank(ic) {
+    ic.rect(1, 9, 14, 12, 0x454a33);
+    ic.rect(2, 7, 13, 9, 0x6c7448);
+    ic.rect(4, 5, 10, 7, 0x7d8757);
+    ic.rect(9, 6, 15, 6, 0x454c38);
+    ic.rect(1, 11, 14, 13, 0x33383e);
+    for (const x of [3, 6, 9, 12]) ic.ellipse(x, 12, 1.1, 1.1, () => 0x8c949d);
+  },
+  helicopter(ic) {
+    ic.rect(1, 3, 13, 3, 0x3a4149);
+    ic.rect(6, 4, 7, 5, 0x3a4149);
+    ic.rect(2, 6, 10, 11, 0x6c7448);
+    ic.rect(2, 6, 6, 8, 0xbfe0e8);
+    ic.rect(10, 8, 15, 9, 0x5b6340);
+    ic.rect(14, 6, 15, 10, 0x454a33);
+    ic.rect(2, 12, 10, 12, 0x33383e);
+  },
 };
 
 // ---------------------------------------------------------------------------------------------------------------
