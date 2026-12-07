@@ -35,6 +35,7 @@ describe('campfire block', () => {
       'clockwork_timer', 'relay', 'igniter', 'filament_lamp', 'electric_bell', 'spark_transmitter', 'coherer_receiver',
       'brick_shadow', 'brick_fill', 'brick_gap', // §93: the bricks' shadows are never drawn (the brick mesher draws the bricks)
       'pennant', // §101.4: pennantRenderer draws it
+      'portal_generator', // §110.2: a device model (circuitRenderer draws it)
     ]);
   });
   it('the mesher skips the campfire cell but still draws the ground under it', () => {

@@ -16,10 +16,13 @@ import { ARROW_KEYS } from '../../src/looseItems.js';
 import { PLANTABLE } from '../../src/farming.js';
 import { homesteadAction } from '../../src/homestead.js';
 import { COMPASS_KEY } from '../../src/compass.js';
+import { VEHICLE_KEYS, WEAPONS, FUEL_KEY } from '../../src/vehicleData.js';
 
 const B = BLOCK;
 /** Items the game gives rather than the world (§14.2: the Handbook is in the pack when a survival state begins). */
-const GIVEN = new Set(['handbook']);
+// 'handbook' is given at the start; 'portal_gun' (§110.6) is Creative's and the `give` command's, like the Portal Generator
+// it goes with: it has no recipe, and its use is its own action (Place fires it).
+const GIVEN = new Set(['handbook', 'portal_gun']);
 /** Blocks a generation-2 world generates (§8): terrain, trees of three species, ores, ponds, flora and litter. */
 const NATURAL_BLOCKS = [
   B.STONE, B.DIRT, B.GRASS_BLOCK, B.SAND, B.GRAVEL, B.CLAY, B.SANDSTONE, B.SNOW_BLOCK, B.SNOWY_GRASS, B.ICE,
@@ -70,6 +73,9 @@ describe('every item has a source and a use (§10 I-1)', () => {
   uses.add('spyglass'); // carried, it is looked through (§103)
   for (const k of Object.keys(PLANTABLE)) uses.add(k); // planted with R (§80 farming): what the three seeds are for
   uses.add(COMPASS_KEY); // carried, it puts north on the HUD's wind vane (§102)
+  for (const k of VEHICLE_KEYS) uses.add(k); // §111: Place stands it on the ground, R gets in
+  for (const w of Object.values(WEAPONS)) uses.add(w.ammo); // §111: fired from their guns
+  uses.add(FUEL_KEY); // §111: R on a vehicle fills its tank
 
   it.each(nonBlockKeys)('%s comes from somewhere', (key) => {
     expect(sources.has(key) || GIVEN.has(key)).toBe(true);

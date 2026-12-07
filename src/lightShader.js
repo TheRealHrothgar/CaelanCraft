@@ -89,15 +89,24 @@ export const LIGHT_FRAGMENT_SETUP = /* glsl */ `
 float caelSky = caelCurve( vCaelLight.x );
 float caelBlock = caelCurve( vCaelLight.y ) * ( 1.0 - caelDayWash * caelDaylight * caelSky );
 vec3 caelExtra = caelBlockColor * caelBlock + vec3( caelFloor * ( 1.0 - caelSky ) );
+float caelShade = 1.0;
 `;
+
+/**
+ * §108.1: in a cast shadow the ground also loses this share of the SKY's light (the hemisphere light), so a shadow reads
+ * on grass and sand alike; `caelShade` is the sun's (or the moon's) shadow factor, 1 in the open and without shadows.
+ */
+export const SHADOW_SKY_SHARE = 0.4;
 
 /** The edits to three's lights_fragment_begin: [anchor, replacement, required]. */
 const LIGHTS_BEGIN_EDITS = /** @type {const} */ ([
   ['getDirectionalLightInfo( directionalLight, directLight );',
     'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= caelSky;', true],
   ['getSunLightInfo( sunLight, directLight );', 'getSunLightInfo( sunLight, directLight );\n\t\tdirectLight.color *= caelSky;', false],
+  ['directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ],',
+    'directLight.color *= caelShade = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ],', false],
   ['irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );',
-    'irradiance += caelSky * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );', true],
+    `irradiance += caelSky * mix( 1.0, caelShade, ${SHADOW_SKY_SHARE.toFixed(2)} ) * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );`, true],
   ['vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );',
     'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor ) + caelExtra;', true],
 ]);

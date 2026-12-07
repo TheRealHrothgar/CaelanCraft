@@ -126,6 +126,9 @@ export const TILE_NAMES = Object.freeze({
   105: 'lab_side', // §94
   106: 'lab_top',
   107: 'pennant', // §101
+  108: 'hawking_seed', // §109
+  109: 'portal_side', // §110
+  110: 'portal_top',
   // v0.11 (CONTRACTS §67)
   195: 'workbench_side',
   196: 'workbench_top',
@@ -1091,6 +1094,89 @@ function paintBlackHole(px, rng) {
         const cb = lerp(0x47, 0xbf, t) * s;
         set(px, x, y, (Math.round(cr) << 16) | (Math.round(cg) << 8) | Math.round(cb), randInt(rng, -6, 6));
       }
+    }
+  }
+}
+
+/**
+ * 108 hawking_seed (§109) — dense, radiant, charged matter: a near-black shell 0x0c1018 with a white-hot heart (radius
+ * 2.6: 0xffffff, to 0xbfe0ff at its edge), a blue-white glow falling off to radius 6.5 (0x4fa8ff → the shell), four
+ * jagged arcs of charge 0xfff2a0 from the heart to the corners, and a rim of bright rivets 0x8fb8e8 on the border.
+ */
+function paintHawkingSeed(px, rng) {
+  fill(px, 0x0c1018);
+  noise(px, rng, 4);
+  const mixHex = (a, b, t) => {
+    const k = Math.min(1, Math.max(0, t));
+    const c = (sh) => Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * k);
+    return (c(16) << 16) | (c(8) << 8) | c(0);
+  };
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const r = Math.hypot(x - 7.5, y - 7.5);
+      if (r < 2.6) set(px, x, y, mixHex(0xffffff, 0xbfe0ff, r / 2.6));
+      else if (r < 6.5) set(px, x, y, mixHex(0x4fa8ff, 0x0c1018, Math.pow((r - 2.6) / 3.9, 0.7)), randInt(rng, -5, 5));
+      if ((x === 0 || x === W - 1 || y === 0 || y === H - 1) && (x + y) % 3 === 0) set(px, x, y, 0x8fb8e8);
+    }
+  }
+  for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+    let x = 7.5 + sx * 2;
+    let y = 7.5 + sy * 2;
+    for (let i = 0; i < 5; i++) {
+      set(px, Math.round(x), Math.round(y), 0xfff2a0);
+      if (randInt(rng, 0, 1) === 0) x += sx;
+      else y += sy;
+      if (i % 2 === 1) {
+        x += sx;
+        y += sy;
+      }
+    }
+  }
+}
+
+/**
+ * 109 portal_side (§110) — a swatch of the Portal Generator's casing, 0x2c3038 ± 4, that nothing draws: the generator
+ * is a model (circuitGeometry.MODELS), not a hex cabinet.
+ */
+function paintPortalSide(px, rng) {
+  fill(px, 0x2c3038);
+  noise(px, rng, 4);
+}
+
+/** The Portal Generator's picture (portal_top): 16 rows of 16 letters, '.' clear. */
+const PORTAL_PICTURE = Object.freeze({
+  pal: Object.freeze({ k: 0x14161c, D: 0x4a505c, d: 0x2c3038, T: 0x3fe0d0, W: 0xc8fff6, C: 0xd9843f, c: 0xa85a26 }),
+  rows: Object.freeze([
+    '................',
+    '..T..........T..',
+    '.TWT...TT...TWT.',
+    '..T...TWWT...T..',
+    '..d....TT....d..',
+    '..d....dd....d..',
+    '..d..kkkkkk..d..',
+    '..d.kTTWWTTk.d..',
+    '..d.kDDDDDDk.d..',
+    '..d..kCCCCk..d..',
+    '..d..kcccck..d..',
+    '..d..kCCCCk..d..',
+    '..d..kcccck..d..',
+    '.kkkkkkkkkkkkkk.',
+    'kDDDDDDDDDDDDDDk',
+    '.kkkkkkkkkkkkkk.',
+  ]),
+});
+
+/**
+ * 110 portal_top (§110) — the Portal Generator's icon, a flat picture of its model on a clear ground (alpha 0): the dark
+ * round base, the copper field coil with its dish of teal light, and the three pylons with their glowing tips.
+ */
+function paintPortalTop(px) {
+  px.fill(0);
+  for (let y = 0; y < H; y++) {
+    const row = PORTAL_PICTURE.rows[y];
+    for (let x = 0; x < W; x++) {
+      const ch = row[x];
+      if (ch !== '.') set(px, x, y, PORTAL_PICTURE.pal[ch]);
     }
   }
 }
@@ -3903,6 +3989,9 @@ const RECIPES = Object.freeze({
   lab_side: paintLabSide,
   lab_top: paintLabTop,
   pennant: paintPennant, // §101
+  hawking_seed: paintHawkingSeed, // §109
+  portal_side: paintPortalSide, // §110
+  portal_top: paintPortalTop,
   workbench_top: paintWorkbenchTop,
   snare: paintSnare,
   snare_baited: paintSnareBaited,

@@ -2479,6 +2479,8 @@ export class Circuits {
         return rt.powered ? 'ringing' : 'silent';
       case B.IGNITER:
         return rt.powered ? 'hot' : 'cold';
+      case B.PORTAL_GENERATOR:
+        return rt.powered ? 'powered' : 'no power';
       case B.SPARK_TRANSMITTER:
         return rt.flash > 0 ? 'sending' : 'ready';
       case B.RELAY:
@@ -2673,6 +2675,20 @@ export class Circuits {
     return false;
   }
 
+  /**
+   * §110.5: is the load at (q, y, r) powered — earthed and fed at least its `vMin` — as of its last evaluation? False
+   * while circuits are off, and for a cell that is no load.
+   * @returns {boolean}
+   */
+  loadPowered(q, y, r) {
+    if (!this.enabled || !(y >= 0 && y < H)) return false;
+    const pc = packCell(q, y, r);
+    const id = this.cells.get(pc);
+    if (id === undefined || KIND[id] !== K_LOAD) return false;
+    const rt = this.rt.get(pc);
+    return Boolean(rt && rt.id === id && rt.powered);
+  }
+
   /** hintFor without the frozen note. @returns {string|null} */
   _hint(q, y, r) {
     if (!(y >= 0 && y < H)) return null;
@@ -2743,10 +2759,12 @@ export class Circuits {
       }
       case B.IGNITER:
       case B.FILAMENT_LAMP:
-      case B.ELECTRIC_BELL: {
+      case B.ELECTRIC_BELL:
+      case B.PORTAL_GENERATOR: {
         if (e && !e.ok) return `${head} · ${e.reason}`;
         if (diag === 'no-wire') return `${head} · ${NO_WIRE}`;
         const u = this._loadFeed(pc, id).units;
+        if (id === B.PORTAL_GENERATOR) return rt.powered ? `${head} · ${formatVolts(u)} · powered` : `${head} · ${formatVolts(u)} (needs ${p.vMin} V)`;
         if (id === B.IGNITER) return rt.powered ? `${head} · ${formatVolts(u)} · hot!` : `${head} · ${formatVolts(u)} (fires at ${p.vMin} V)`;
         if (id === B.FILAMENT_LAMP) return rt.powered ? `${head} · ${formatVolts(u)} · lit` : `${head} · ${formatVolts(u)} (needs ${p.vMin} V)`;
         if (rt.powered) return `${head} · ringing`;

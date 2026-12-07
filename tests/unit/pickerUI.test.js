@@ -95,7 +95,7 @@ describe('the slots, the rail and the name line (§5.4, §5.8)', () => {
     menus.showPicker([...DEFAULT_HOTBAR], 0);
     const sections = grid.querySelectorAll('.picker-section');
     expect(sections.map((s) => s.dataset.section)).toEqual(['stone', 'earth', 'wood', 'ores', 'colour', 'glass', 'camp',
-      'powder', 'circuits', 'exotic', 'liquids', 'tools', 'weapons', 'food', 'materials', 'clothes']);
+      'powder', 'circuits', 'exotic', 'liquids', 'tools', 'weapons', 'vehicles', 'food', 'materials', 'clothes']); // §111
     for (const s of sections) {
       const head = s.children[0];
       expect(head.classList.contains('picker-section-head')).toBe(true);
@@ -103,12 +103,12 @@ describe('the slots, the rail and the name line (§5.4, §5.8)', () => {
       expect(head.children.map((c) => c.className)).toEqual(['picker-section-icon', 'picker-section-title']);
       expect(head.children[0].tagName).toBe('CANVAS');
     }
-    expect($('picker-rail').querySelectorAll('.picker-rail-btn')).toHaveLength(16);
+    expect($('picker-rail').querySelectorAll('.picker-rail-btn')).toHaveLength(17);
     // 900 px wide: (900 − 16 + 6) / 62 → 14 columns; every section fits one row of slots, none is indented
     const rows = grid.querySelectorAll('.picker-row');
     expect(Math.max(...rows.map((r) => r.children.length))).toBe(14);
     expect(rows.every((r) => r.className === 'picker-row')).toBe(true);
-    expect(grid.querySelectorAll('.picker-slots')).toHaveLength(16);
+    expect(grid.querySelectorAll('.picker-slots')).toHaveLength(17); // §111: + Vehicles
     expect(grid.querySelectorAll('.picker-slots').every((s) => s.children.length === 1)).toBe(true);
     // one roving tab stop among the cells
     expect(grid.querySelectorAll('.picker-cell[tabindex="0"]')).toHaveLength(1);
@@ -250,7 +250,7 @@ describe('families open in a drawer band below their row (§5.3)', () => {
     expect(cell(BLOCK.WOOL_RED)).not.toBeNull();
     // 121 blocks and every item that is not a block item
     expect(grid.querySelectorAll('.picker-cell[data-item-key]')).toHaveLength(ITEM_KEYS.filter((k) => ITEMS[k].kind !== 'block').length);
-    expect(grid.querySelectorAll('.picker-cell[data-block-id]')).toHaveLength(121); // §101: + the Pennant; §94: + the Lab; // + §85: the two beds, the well and the rain barrel; + the Workbench (§67) and the Snare (§69); + the seven plants of §76 flora; + the seven of §81
+    expect(grid.querySelectorAll('.picker-cell[data-block-id]')).toHaveLength(123); // §109, §110: + the Hawking Seed and the Portal Generator; §101: + the Pennant; §94: + the Lab; // + §85: the two beds, the well and the rain barrel; + the Workbench (§67) and the Snare (§69); + the seven plants of §76 flora; + the seven of §81
     menus.hidePicker();
     menus.showPicker([...DEFAULT_HOTBAR], 0);
     expect($('picker-showall').checked).toBe(true);
@@ -523,12 +523,12 @@ describe('items: every item, not only blocks', () => {
     expect(firstDraw(btn.querySelector('canvas'))[1].tagName).toBe('CANVAS');
   });
 
-  it('the rail (16 buttons, taller than a small panel) scrolls itself to keep the current section\'s button in view', () => {
+  it('the rail (17 buttons, taller than a small panel) scrolls itself to keep the current section\'s button in view', () => {
     const { menus, grid, $ } = setup({}, 900);
     menus.showPicker([...DEFAULT_HOTBAR], 0);
     const rail = $('picker-rail');
     const buttons = rail.querySelectorAll('.picker-rail-btn');
-    expect(buttons).toHaveLength(16);
+    expect(buttons).toHaveLength(17); // §111: + Vehicles
     // a rail 300 px tall at y 100 whose buttons sit 38 px apart (as laid out, scrolled by rail.scrollTop)
     rail.scrollTop = 0;
     rail._rect = { left: 0, top: 100, width: 40, height: 300 };
@@ -536,11 +536,11 @@ describe('items: every item, not only blocks', () => {
     place();
     const scroll = $('picker-scroll');
     grid.querySelectorAll('.picker-section').forEach((s, i) => { s.offsetTop = i * 100; });
-    scroll.scrollTop = 1450; // the 15th section (Materials) at the top of the view
+    scroll.scrollTop = 1550; // the 16th section (Materials; §111: + Vehicles) at the top of the view
     fire(scroll, 'scroll');
     expect(rail.querySelector('.current').dataset.section).toBe('materials');
-    // its button (top 100 + 14 · 38 = 632, bottom 666) is brought to the rail's bottom edge (400)
-    expect(rail.scrollTop).toBe(666 - 400);
+    // its button (top 100 + 15 · 38 = 670, bottom 704) is brought to the rail's bottom edge (400)
+    expect(rail.scrollTop).toBe(704 - 400);
     place();
     scroll.scrollTop = 0; // back to Stone: the rail scrolls back up
     fire(scroll, 'scroll');

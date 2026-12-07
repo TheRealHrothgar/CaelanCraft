@@ -37,7 +37,7 @@
 import {
   CHUNK_SIZE, WORLD_HEIGHT, CHUNK_VOLUME, SEA_LEVEL, RENDER_DISTANCE, DATA_RADIUS_EXTRA,
   UNLOAD_RADIUS_EXTRA, BUILD_BUDGET_MS, MAX_BUILDS_PER_UPDATE, LAZY_MESH_BUDGET_MS, LAZY_COALESCE_UPDATES, GEN_LATEST,
-  PLANT_NEAR_M, PLANT_FAR_M, PLANT_LOD_SLACK_M, PLANT_LOD_BUDGET_MS,
+  PLANT_NEAR_M, PLANT_FAR_M, PLANT_LOD_SLACK_M, PLANT_LOD_BUDGET_MS, PORTAL_VIEW_CHUNKS,
 } from './config.js';
 import { chunkKey, parseChunkKey, localIndex, indexToLocal } from './coords.js';
 import { HEX_DIRS, HEX_ROW_SPACING, hexLength, hexNormSq, hexToWorld, worldToHex } from './hex.js';
@@ -265,6 +265,20 @@ export class World {
     this._ringDr = new Int16Array(0);
     this._ringDist = new Uint8Array(0);
     this._computeRing();
+    /**
+     * §110.3: the chunks [cq, cr] the world is ALSO kept loaded and meshed round (setAnchors) — the far mouths of the
+     * wormholes being looked into — and the small disc walked round each (nearest first: dq, dr, hex distance).
+     * @type {number[][]}
+     */
+    this._anchors = [];
+    /** @type {number[][]} */
+    this._anchorRing = [];
+    for (let r = -PORTAL_VIEW_CHUNKS - 1; r <= PORTAL_VIEW_CHUNKS + 1; r++) {
+      for (let q = -PORTAL_VIEW_CHUNKS - 1; q <= PORTAL_VIEW_CHUNKS + 1; q++) {
+        if (hexLength(q, r) <= PORTAL_VIEW_CHUNKS + 1) this._anchorRing.push([q, r, hexLength(q, r)]);
+      }
+    }
+    this._anchorRing.sort((a, b) => hexNormSq(a[0], a[1]) - hexNormSq(b[0], b[1]) || a[1] - b[1] || a[0] - b[0]);
 
     /**
      * Block id at cell (q, y, r); AIR when y is out of range or the chunk is not loaded.
@@ -581,6 +595,55 @@ export class World {
     return chunk !== undefined && !chunk.dirty && chunk.meshed;
   }
 
+  /**
+   * §110.3: keep the world loaded and meshed round these places too (world [x, z] each; an empty list for none): a disc
+   * of PORTAL_VIEW_CHUNKS chunks is meshed round each, one more ring is data only. update() builds them after the
+   * player's own disc, under the same budget, and spares them from unloading; a place dropped from the list unloads
+   * like any chunk far from the player.
+   * @param {ReadonlyArray<ArrayLike<number>>} places
+   */
+  setAnchors(places) {
+    const anchors = this._anchors;
+    anchors.length = 0;
+    for (const p of places) {
+      if (!p || !Number.isFinite(p[0] + p[1])) continue;
+      const [q, r] = worldToHex(p[0], p[1]);
+      const cq = Math.floor(q / CHUNK_SIZE);
+      const cr = Math.floor(r / CHUNK_SIZE);
+      if (!anchors.some((a) => a[0] === cq && a[1] === cr)) anchors.push([cq, cr]);
+    }
+  }
+
+  /** @returns {boolean} chunk (cq, cr) is within an anchor's disc (its data ring included) */
+  _anchored(cq, cr) {
+    const anchors = this._anchors;
+    for (let i = 0; i < anchors.length; i++) {
+      if (hexLength(cq - anchors[i][0], cr - anchors[i][1]) <= PORTAL_VIEW_CHUNKS + 1) return true;
+    }
+    return false;
+  }
+
+  /**
+   * §110.3: can the place round world (wx, wz) be looked at — is its chunk, and every chunk within `rings` of it,
+   * loaded and meshed (a chunk dirtied by an edit still shows its last mesh)?
+   * @param {number} wx @param {number} wz @param {number} [rings]
+   * @returns {boolean}
+   */
+  viewReadyAt(wx, wz, rings = 1) {
+    if (!Number.isFinite(wx + wz)) return false;
+    const [q, r] = worldToHex(wx, wz);
+    const cq = Math.floor(q / CHUNK_SIZE);
+    const cr = Math.floor(r / CHUNK_SIZE);
+    for (let dr = -rings; dr <= rings; dr++) {
+      for (let dq = -rings; dq <= rings; dq++) {
+        if (hexLength(dq, dr) > rings) continue;
+        const chunk = this._byId.get(packId(cq + dq, cr + dr));
+        if (chunk === undefined || !chunk.meshed) return false;
+      }
+    }
+    return true;
+  }
+
   /** @returns {number} number of loaded chunks */
   get chunkCount() {
     return this.chunks.size;
@@ -888,8 +951,9 @@ export class World {
 
     // 1. Unload everything beyond the unload radius (edits stay in `this.edits`).
     const unloadRadius = renderDistance + UNLOAD_RADIUS_EXTRA;
+    const anchored = this._anchors.length > 0;
     for (const chunk of this.chunks.values()) {
-      if (hexLength(chunk.cq - pcq, chunk.cr - pcr) > unloadRadius) {
+      if (hexLength(chunk.cq - pcq, chunk.cr - pcr) > unloadRadius && !(anchored && this._anchored(chunk.cq, chunk.cr))) {
         this._removeChunk(chunk);
         unloaded++;
       }
@@ -993,6 +1057,36 @@ export class World {
           if (builds >= MAX_BUILDS_PER_UPDATE || now() - start >= budgetMs) stopped = true;
         } else {
           pendingMesh++;
+        }
+      }
+    }
+
+    // 3b. §110.3: the discs round the anchors (the far mouths being looked into), after the player's own and under what
+    //     is left of the same budget — at least one build a call, so a far place fills in even while the player's disc
+    //     is busy. Not counted as pending: the loading screen waits for the player's disc only.
+    if (anchored) {
+      const ring = this._anchorRing;
+      let anchorBuilds = 0;
+      const spent = () => anchorBuilds > 0 && (builds >= MAX_BUILDS_PER_UPDATE || now() - start >= budgetMs);
+      outer: for (let i = 0; i < ring.length; i++) {
+        for (let a = 0; a < this._anchors.length; a++) {
+          const cq = this._anchors[a][0] + ring[i][0];
+          const cr = this._anchors[a][1] + ring[i][1];
+          let chunk = this._byId.get(packId(cq, cr));
+          if (chunk === undefined) {
+            chunk = this._generate(cq, cr);
+            builds++;
+            anchorBuilds++;
+            generated++;
+            if (spent()) break outer;
+          }
+          if (ring[i][2] <= PORTAL_VIEW_CHUNKS && chunk.dirty && !chunk.meshed && this._neighboursLoaded(cq, cr)) {
+            this._mesh(chunk);
+            builds++;
+            anchorBuilds++;
+            meshed++;
+            if (spent()) break outer;
+          }
         }
       }
     }

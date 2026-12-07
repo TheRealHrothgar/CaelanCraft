@@ -90,8 +90,11 @@ export const BLOCK = Object.freeze({
   LAB: 177,
   // §101 (the wind drawn): the Pennant, a pole with a cloth flag that streams downwind (pennantRenderer.js draws it)
   PENNANT: 178,
+  // §109: the Hawking Seed (dense, radiant, charged matter: the one thing that ends a black hole) and §110: the Portal
+  // Generator (it holds a wormhole's mouth open over itself; portalRenderer.js draws the mouth)
+  HAWKING_SEED: 179, PORTAL_GENERATOR: 180,
 });
-export const BLOCK_COUNT = 179;
+export const BLOCK_COUNT = 181;
 
 /**
  * Sentinel returned by `World.peekBlock` for a cell in an unloaded chunk (CONTRACTS §9). 255 is never a block id, so
@@ -126,6 +129,8 @@ export const TILE = Object.freeze({
   LAB_SIDE: 105, LAB_TOP: 106,
   // §101: the Pennant's picture (its icon; the pole and the flag are drawn by pennantRenderer.js)
   PENNANT: 107,
+  // §109, §110
+  HAWKING_SEED: 108, PORTAL_SIDE: 109, PORTAL_TOP: 110,
   // Powder and circuits (DESIGN-circuits §1.4; painted by circuitTiles.js). CIRCUIT_CLEAR is all alpha 0: the sides and bottom
   // of the thin parts. POWDER_FUSE, TORCH, the four wires and every device's *_TOP are flat pictures on an alpha-0 background,
   // drawn only as icons; a device's *_SIDE is a swatch of its model's main colour that nothing draws.
@@ -391,7 +396,7 @@ export const BLOCKS = [
   // nearby cells. Not solid, so the player can fall in — touching it sends them back to spawn. Breakable like any block;
   // breaking it stops it. Not placeable: the picker gives the dormant Collapsar Charge, and a cell becomes a hole only by
   // activation, `setblock`/`fill … black_hole` or an old save. Not meshed: vortexRenderer draws it.
-  def({ id: B.BLACK_HOLE, name: 'black_hole', displayName: 'Black Hole', tiles: tiles(T.BLACK_HOLE), solid: false, opaque: false, placeable: false, soundGroup: 'glass', meshed: false }),
+  def({ id: B.BLACK_HOLE, name: 'black_hole', displayName: 'Black Hole', tiles: tiles(T.BLACK_HOLE), solid: false, opaque: false, breakable: false, placeable: false, soundGroup: 'glass', meshed: false }),
   // Campfire: its own model, light, smoke and crackle (campfires.js / campfireRenderer.js, CONTRACTS §32). Not solid and
   // not meshed; its tiles only draw the icon.
   def({ id: B.CAMPFIRE, name: 'campfire', displayName: 'Campfire', tiles: tiles(T.CAMPFIRE_SIDE, T.CAMPFIRE_TOP), solid: false, opaque: false, layer: LAYER_CUTOUT, soundGroup: 'wood', meshed: false }),
@@ -539,6 +544,8 @@ export const BLOCKS = [
   // draws its hexagonal pole and its cloth flag, which streams out downwind, flutters in the gusts and hangs limp in a
   // calm. Its picture is the icon.
   def({ id: B.PENNANT, name: 'pennant', displayName: 'Pennant', tiles: tiles(T.PENNANT), solid: false, opaque: false, layer: LAYER_CUTOUT, cullSame: false, meshed: false, icon: /** @type {'flat'} */ ('flat'), soundGroup: 'cloth' }),
+  def({ id: B.HAWKING_SEED, name: 'hawking_seed', displayName: 'Hawking Seed', tiles: tiles(T.HAWKING_SEED), soundGroup: 'glass' }),
+  def({ id: B.PORTAL_GENERATOR, name: 'portal_generator', displayName: 'Portal Generator', tiles: tiles(T.PORTAL_SIDE, T.PORTAL_TOP), ...MODEL, soundGroup: 'stone' }),
 ];
 
 /**
@@ -554,7 +561,7 @@ export const DEFAULT_HOTBAR = Object.freeze([
 ]);
 
 /**
- * Order of the 121 placeable blocks, grouped by family; RUNE_BLOCK and WATER stay last. It is the flat list of every placeable
+ * Order of the 123 placeable blocks, grouped by family; RUNE_BLOCK and WATER stay last. It is the flat list of every placeable
  * block (survival's ITEM_KEYS and the `blocks` command use it); the picker's sections come from pickerModel.js. The Black
  * Hole is not placeable (DESIGN-circuits §1.5); the Powder Keg follows the campfire, then the 20 circuit blocks in §1.2 order.
  */
@@ -589,6 +596,8 @@ export const PICKER_ORDER = Object.freeze([
   B.COLLAPSAR_CHARGE, B.POWDER_FUSE, B.TORCH, B.COPPER_WIRE, B.BROWN_WIRE, B.WHITE_WIRE, B.EARTH_WIRE, B.TERMINAL_BOARD,
   B.VOLTAIC_BATTERY, B.BLASTING_MACHINE, B.SELENIUM_PANEL, B.KNIFE_SWITCH, B.PUSH_BUTTON, B.CLOCKWORK_TIMER, B.RELAY,
   B.IGNITER, B.FILAMENT_LAMP, B.ELECTRIC_BELL, B.SPARK_TRANSMITTER, B.COHERER_RECEIVER,
+  // §109, §110: the Hawking Seed and the Portal Generator
+  B.HAWKING_SEED, B.PORTAL_GENERATOR,
   B.RUNE_BLOCK, B.WATER,
 ]);
 

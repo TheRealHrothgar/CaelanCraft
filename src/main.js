@@ -30,7 +30,8 @@ import {
   CHUNK_SIZE, RENDER_DISTANCE, LOADING_BUDGET_MS, REACH, BREAK_REPEAT_S, PLACE_REPEAT_S, MAX_FRAME_DT, FOV,
   SPRINT_FOV, START_TIME, AUTOSAVE_INTERVAL_S, HOTBAR_SIZE, VERSION, GAME_SECONDS_PER_DAY, PLAYER_HEIGHT,
   CAMPFIRE_MODEL_RANGE, CAMPFIRE_MAX_MODELS, CAMPFIRE_CRACKLE_RANGE, CAMPFIRE_CRACKLES_PER_S,
-  BLACK_HOLE_MAX_TRACKED, BLACK_HOLE_SWALLOW_LINE_S,
+  BLACK_HOLE_MAX_TRACKED, BLACK_HOLE_SWALLOW_LINE_S, BLACK_HOLE_SEED_MASS_T, PORTAL_DRAW_RANGE, PORTAL_LIVE_MAX, PORTAL_RADIUS, PORTAL_GUN_RANGE,
+  PORTAL_GUN_COOLDOWN_S, PORTAL_GUN_NEAR,
   PHYSICS_SOUND_RANGE, BOOM_SOUND_RANGE, SPLASH_MIN_INTERVAL_S, HISS_MIN_INTERVAL_S, FIZZLE_MIN_INTERVAL_S,
   ZOMBIE_HEIGHT, GEN_LATEST, PIG_MAX, LAMP_LIGHT_MIN, LAMP_LIGHT_MAX, CAMPFIRE_FUEL_START_S, CAMPFIRE_FUEL_MAX_S, ATTACK_REPEAT_S, GULP_GAP_S,
   ZOMBIE_DAMAGE, FIRE_BURN_DAMAGE, DAY_LENGTH_SECONDS,
@@ -71,9 +72,16 @@ import {
 } from './worldSounds.js';
 import { createSoundTest } from './soundTest.js';
 import { RuneStore, RuneRunner, runeKey, SOURCE } from './runes.js';
-import { BlackHoles, columnHasEdits, PHASE } from './blackholes.js';
+import { BlackHoles, columnHasEdits, PHASE, massText } from './blackholes.js';
+import { whatOfBeing, beingOfWhat, massOfBlock, WHAT_ITEM, ITEM_MASS_T } from './holeMemory.js';
 import { Infall } from './infall.js';
 import { createVortexRenderer } from './vortexRenderer.js';
+import { Portals, reflect, lookVector, lookAngles, shotHold, PORTAL_GUN_KEY } from './portals.js';
+import { createPortalRenderer } from './portalRenderer.js';
+import { createVehicleControl } from './vehicleControl.js'; // §111
+import { VEHICLE_KEYS } from './vehicleData.js';
+import { createVehicleRenderer } from './vehicleRenderer.js';
+import { createVehicleHud } from './vehicleHud.js';
 import { CircuitStore, parsePartKey } from './circuitStore.js';
 import { Circuits } from './circuits.js';
 import { isControl, isIgnitable, isPart, partOf, partTip, inputFaceFromYaw, wavelengthOf } from './circuitParts.js';
@@ -799,6 +807,13 @@ export const CHARGE_EXPLAIN = 'A Collapsar Charge is set off from afar: lay a Po
 export const KEG_EXPLAIN_GAP_S = 4;
 /** The Creative swallow's chat line (§2.7), throttled by BLACK_HOLE_SWALLOW_LINE_S. */
 export const SWALLOWED_LINE = 'You were swallowed by a black hole!';
+/** §109: a merger throws out one Hawking Seed this fast (m/s, outward and up), from this far outside the new horizon. */
+export const SEED_EJECT_SPEED = 13;
+/** §109: what an evaporating hole gives back flies out this fast. */
+export const RADIATE_SPEED = 7;
+/** §109.3: a loose item takes up the flow it lies in at this rate (1/s), where the flow is at least LOOSE_FLOW_MIN (m/s). */
+export const LOOSE_FLOW_RATE = 4;
+export const LOOSE_FLOW_MIN = 0.5;
 /** Seconds between two device-panel refreshes while the world runs under it (Survival, §4.10). */
 export const DEVICE_REFRESH_S = 0.25;
 /** The wiring is rebuilt when the circuits' geometryVersion changes or the eye moved this far since the last build (§6.6). */
@@ -1317,6 +1332,12 @@ export function boot(win, doc) {
   let campfireRenderer;
   /** @type {ReturnType<typeof createVortexRenderer>} the black holes' vortices (§2.4) */
   let vortexRenderer;
+  /** @type {import('./portalRenderer.js').PortalRenderer} §110: the wormholes' mouths */
+  let portalRenderer;
+  /** @type {ReturnType<typeof createVehicleRenderer>} §111 */
+  let vehicleRenderer;
+  /** @type {ReturnType<typeof createVehicleHud>} */
+  let vehicleHud;
   /** @type {import('./circuitRenderer.js').CircuitRenderer} the wiring and the circuit overlays (§4.11) */
   let circuitRenderer;
   /** @type {ReturnType<typeof createDevicePanel>} the device panel (§4.10) */
@@ -1342,6 +1363,7 @@ export function boot(win, doc) {
       moonCanvas: makeMoonCanvas(),
       renderDistance: params.rd ?? RENDER_DISTANCE,
       plantAtlasTexture: createPlantAtlasTexture(), // §105: the plants' pictures, beside the block atlas
+      shadows: params.shadows ?? !touchOn, // §108.1: cast shadows; off in touch mode (tablets) unless ?shadows=on
     });
     // Room for the swallowed mobs' ghosts on top of the live ones (DESIGN-circuits §2.7): a ghost is never dropped.
     pigRenderer = createPigRenderer(renderer.three.scene, PIG_MAX + MAX_INFALL_MOBS);
@@ -1357,9 +1379,17 @@ export function boot(win, doc) {
     fishingRenderer = createFishingRenderer(renderer.three.scene); // §106: the line and its float (two draw calls)
     phantomRenderer = createPhantomRenderer(renderer.three.scene); // §87: three boxes, no light
     avatarRenderer = createAvatarRenderer(renderer.three.scene); // §91: the player's model and first-person arm, no light
+    renderer.hideFromFarLooks(avatarRenderer.armGroup); // §110.3: a far mouth does not see the hand before this eye
     remoteRenderer = createRemotePlayerRenderer(renderer.three.scene, doc); // nothing in the scene until someone joins
     // v0.10: the vortices and the circuit wiring (neither adds a light).
     vortexRenderer = createVortexRenderer(renderer.three.scene);
+    {
+      // §110.3: the mouths' pictures of the far place keep light in half floats where the GPU can draw into them
+      const ext = /** @type {*} */ (renderer.three.renderer).extensions;
+      const halfFloat = !!ext && typeof ext.has === 'function' && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'));
+      portalRenderer = createPortalRenderer(renderer.three.scene, { halfFloat });
+    }
+    vehicleRenderer = createVehicleRenderer(renderer.three.scene); // §111
     circuitRenderer = createCircuitRenderer(renderer.three.scene);
     // Pay the shader costs while the game loads (compile now, one hidden draw in the first frame), not on the frame the
     // first fire, fall or dust appears (§32, §34) — and only once every renderer that adds a light exists: the number of
@@ -1377,6 +1407,7 @@ export function boot(win, doc) {
     pennantRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     fishingRenderer?.prewarm(renderer.three.renderer, renderer.three.camera);
     vortexRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
+    vehicleRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     circuitRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     // The Watcher's figure too (§40.4) — only now: the scene's lights are part of every program's key, so compiling it
     // before the campfire and explosion PointLights existed built programs the first sighting could not use.
@@ -1384,6 +1415,7 @@ export function boot(win, doc) {
     phantomRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     avatarRenderer.prewarm(renderer.three.renderer, renderer.three.camera);
     hud = createHUD(doc, atlasCanvas);
+    vehicleHud = createVehicleHud(doc); // §111
     if (touchOn) hud.setHintWords(touchWords); // §97.2: "R: open" reads "Action: open" on a tablet
     controls = createControls(canvas, doc);
     if (touchOn) controls.setTouchMode(true); // touch (multiplayer §5, §95): no pointer lock; play holds a virtual one
@@ -1509,6 +1541,11 @@ export function boot(win, doc) {
    */
   const spyglass = new Spyglass();
   let glassPlaceHeld = false;
+  /** §110.6 the Portal Gun: fxTime from which its capacitor is charged again; whether its last shot joined another */
+  let gunReadyAt = 0;
+  let gunPairedShot = false;
+  /** @type {number[]} scratch: the gun's aim */
+  const gunDir = [0, 0, 0];
   /** §103: the view is first person while the glass is up (a third-person camera would look at the back of the head). */
   const shownView = () => (spyglass.handHidden ? 'first' : viewMode);
   /** @type {import('./avatarMotion.js').MotionInput} */
@@ -1582,9 +1619,12 @@ export function boot(win, doc) {
       boom = 0;
       return cameraPose(player.x, eyeY, player.z, controls.yaw, controls.pitch, 'first', 0, camPose);
     }
-    const target = boomLength(world.getBlock, player.x, eyeY, player.z, controls.yaw, controls.pitch, viewMode);
+    // §111: aboard a vehicle the camera hangs further back, to see it all
+    const ey = eyeY + vehicleControl.camLift();
+    const target = boomLength(world.getBlock, player.x, ey, player.z, controls.yaw, controls.pitch, viewMode,
+      vehicleControl.riding() ? { length: vehicleControl.boomLength() } : undefined);
     boom = easeBoom(boom, target, dt);
-    return cameraPose(player.x, eyeY, player.z, controls.yaw, controls.pitch, viewMode, boom, camPose);
+    return cameraPose(player.x, ey, player.z, controls.yaw, controls.pitch, viewMode, boom, camPose);
   }
 
   /** @param {{ x: number, y: number, z: number }} cam @returns {boolean} the camera is under water (the fog and the tint) */
@@ -1621,8 +1661,9 @@ export function boot(win, doc) {
     v.x = player.x;
     v.y = player.y;
     v.z = player.z;
-    v.showModel = third && boom >= VIEW_BOOM_HIDE && !down;
-    v.showArm = !third && !down && !sleep.active && !spyglass.handHidden; // §103: the hand is away while the glass is up
+    const inside = vehicleControl.riding() !== null; // §111: the crew are inside
+    v.showModel = third && boom >= VIEW_BOOM_HIDE && !down && !inside;
+    v.showArm = !third && !down && !inside && !sleep.active && !spyglass.handHidden; // §103: the hand is away while the glass is up
     v.eyeX = player.x;
     v.eyeY = eyeY;
     v.eyeZ = player.z;
@@ -2362,6 +2403,55 @@ export function boot(win, doc) {
   let riding = null;
   /** Shift as it was last frame while riding (its press gets off) */
   let rideShift = false;
+  /** §111: the vehicles, their crews, guns and rounds */
+  const vehicleControl = createVehicleControl({
+    world: () => world,
+    player: () => player,
+    get controls() {
+      return controls;
+    },
+    get audio() {
+      return audio;
+    },
+    get particles() {
+      return particles;
+    },
+    survival: () => survival.inSurvival,
+    onServer: () => net !== null,
+    touch: () => touchOn,
+    count: (k) => pack.count(k),
+    take: (k, n) => {
+      pack.take(k, n);
+    },
+    heldKey: () => heldItemKey(),
+    useHeld: () => {
+      pack.consume(selected, 1);
+    },
+    drop: (k, n, x, y, z) => flyStacks([{ k, n }], x, y, z),
+    hasTool: (type, tier) => pack.hasTool(type, tier),
+    hint: (text, s) => showHint(text, s),
+    log: (text) => logLine(text),
+    volumeAt: (x, y, z) => (player ? Math.max(0, 1 - Math.hypot(x - player.x, y - player.y, z - player.z) / 60) : 0),
+    hitMob: (x0, y0, z0, x1, y1, z1) => looseHitMob(x0, y0, z0, x1, y1, z1),
+    strike: (target, power, fromX, fromZ) => strikeMob(target, power, fromX, fromZ),
+    mobs: () => vehicleMobs(),
+    burst: (x, y, z, radius) => !!blockPhysics && blockPhysics.explosions.queueBlast(x, y, z, radius),
+    smash: (q, y, r) => {
+      const id = world.getBlock(q, y, r);
+      if (!world.setBlock(q, y, r, BLOCK.AIR)) return false;
+      const [x, z] = hexToWorld(q, r);
+      particles.emit(getBlockDef(id).soundGroup === 'leaves' ? 'leaves' : 'dust', x, y + 0.5, z, 5, { id, spread: 0.6 });
+      audio.playBreak(getBlockDef(id).soundGroup, 0.5);
+      return true;
+    },
+    solidAt: (x, y, z) => looseEnv.solid(x, y, z),
+    liquidAt: (x, y, z) => looseEnv.liquid(x, y, z),
+    hurtPlayer: (n, cause) => hurt(n, cause),
+    getView: () => viewMode,
+    setView: (m) => {
+      viewMode = /** @type {*} */ (m);
+    },
+  });
   /** pigs held by a snare → the snare's cell (pigs.js only counts `trapped` down) */
   const snaredPigs = new Map();
   // §88: every animal lives in the world — the zones round the player are live, the rest sleep (populations.js).
@@ -2448,6 +2538,28 @@ export function boot(win, doc) {
   let circuits = null;
   /** Eaten blocks and swallowed mobs spiralling into their hole (§2.6–§2.7). */
   const infall = new Infall();
+  /** What the `blackholes` command reaches (commands.js BlackHoleCommands): the tracker, and §109.7's memory read-out. */
+  const blackHoleCommands = {
+    get enabled() {
+      return blackHoles.enabled;
+    },
+    setEnabled: (on) => blackHoles.setEnabled(on),
+    status: () => blackHoles.status(),
+    list: (x, y, z) => blackHoles.list(x, y, z),
+    memoryOf(x, y, z) {
+      const hole = blackHoles.nearest(x, y, z);
+      if (!hole) return [];
+      const lines = [`(${hole.q}, ${hole.y}, ${hole.r}) · ${massText(hole.mass)} · ${hole.memory.describe(8)}`];
+      // the tesseract's day hyperplanes that hold anything (axis 2: the day, mod 16)
+      const days = [];
+      for (let d = 0; d < 16; d++) {
+        const n = hole.memory.hyperplane(2, d);
+        if (n > 0) days.push(`day ${d}: ${n}`);
+      }
+      if (days.length > 0) lines.push(`its tesseract holds ${hole.memory.size} cells of 65536 · by day (mod 16) — ${days.join(', ')}`);
+      return lines;
+    },
+  };
   /** @type {[number, number, number]} scratch for daylightAt */
   const sunTmp = [0, 0, 0];
   /** The CircuitHooks (§6.6): the live world, block physics and black holes through getters. */
@@ -2505,6 +2617,8 @@ export function boot(win, doc) {
   let savedPartsVersion = 0;
   let savedCircuitSwitch = 0;
   let savedBlackHoleSwitch = 0;
+  /** blackHoles.stateVersion at the last save (§109.8: a merger, a charge, a being swallowed) */
+  let savedHoleState = 0;
   /** the wiring as last built: the circuits' geometryVersion and burnVersion, when (fxTime), and the eye it was built around */
   const geoBuilt = { geometry: -1, burn: -1, at: -Infinity };
   const geoEye = [NaN, NaN, NaN];
@@ -2514,6 +2628,24 @@ export function boot(win, doc) {
   const overlayTmp = [];
   /** @type {import('./types.js').VortexView[]} reused by blackHoles.vortexViews */
   const vortexViewsTmp = [];
+  /** §110: the Portal Generators and their wormholes */
+  const portals = new Portals();
+  /** @type {import('./portals.js').Mouth[]} reused by portals.mouths */
+  const mouthsTmp = [];
+  /** portals.version at the last save */
+  let savedPortalsVersion = 0;
+  let savedVehiclesVersion = 0;
+  /** @type {import('./portals.js').Transit} reused by portals.transit */
+  const portalTransit = { x: 0, y: 0, z: 0, n: [0, 1, 0], from: '', to: '' };
+  /** A mouth's squared distance from the player (the nearest are drawn). */
+  const mouthDistance2 = (m) => (m.x - player.x) ** 2 + (m.y - player.y) ** 2 + (m.z - player.z) ** 2;
+  /** §110.5: a generator's supply, as the circuits last found it (no circuits, or circuits off: no power). */
+  const portalPowered = (g) => !!circuits && circuits.loadPowered(g.q, g.y, g.r);
+  /** §110.3: can a mouth's far place be looked at yet — is the world there loaded and meshed? */
+  const farPlaceReady = (m) => !!world && world.viewReadyAt(m.tx, m.tz, 1);
+  /** @type {number[][]} §110.3: the far places the world is kept loaded round (World.setAnchors), reused */
+  const portalAnchors = [];
+  let portalAnchorCount = 0;
   /** @type {import('./types.js').BlackHoleEvent[]} reused by blackHoles.drainEvents */
   const bhEvents = [];
   /** per vortex (hole key): fractional streaming particles owed (§2.4.5) */
@@ -3186,10 +3318,23 @@ export function boot(win, doc) {
       pigTarget = null;
       animalTarget = null;
     }
+    // §111: a vehicle in front of them, within arm's reach
+    const vehicleHit = vehicleControl.riding() || vehicleControl.vehicles.list.length === 0 ? null
+      : vehicleControl.vehicles.raycast(player.x, eyeY, player.z, dx, dy, dz, Math.min(REACH, zombieTarget ? zombieTarget.distance : mobReach));
+    vehicleControl.setTarget(vehicleHit);
+    if (vehicleHit) {
+      hit = null;
+      brickHit = null;
+      pigTarget = null;
+      animalTarget = null;
+      zombieTarget = null;
+      waterHit = null;
+    }
     // A lit barrel in front of all of them takes it from them (left-click puts it out).
-    const reach = zombieTarget ? zombieTarget.distance : mobReach;
+    const reach = vehicleHit ? vehicleHit.distance : zombieTarget ? zombieTarget.distance : mobReach;
     litTarget = blockPhysics ? blockPhysics.explosions.raycast(player.x, eyeY, player.z, dx, dy, dz, reach) : null;
     if (litTarget) {
+      vehicleControl.setTarget(null);
       hit = null;
       brickHit = null;
       pigTarget = null;
@@ -3208,6 +3353,10 @@ export function boot(win, doc) {
 
   function selectSlot(i) {
     if (!Number.isInteger(i) || i < 0 || i >= HOTBAR_SIZE) return;
+    if (vehicleControl.riding()) { // §111: aboard, the number keys (and a tablet's hotbar taps) change seats
+      vehicleControl.seat(i);
+      return;
+    }
     selected = i;
     hud.setSelected(i);
     // §4.6: a Spark Transmitter in the hand is the pocket key.
@@ -3250,6 +3399,7 @@ export function boot(win, doc) {
    */
   function onBlockChanged(q, y, r, prev, next) {
     blackHoles.onBlockChange(q, y, r, prev, next);
+    portals.onBlockChange(q, y, r, prev, next); // §110: a generator placed or taken away
     campfires.onBlockChange(q, y, r, prev, next);
     pennants.onBlockChange(q, y, r, prev, next); // §101
     if (next === BLOCK.RUNE_BLOCK && prev !== BLOCK.RUNE_BLOCK) {
@@ -3395,7 +3545,7 @@ export function boot(win, doc) {
       get circuits() {
         return circuits ?? undefined;
       },
-      blackHoles,
+      blackHoles: blackHoleCommands,
       hands: { act: (kind, n) => handAction(kind, n) }, // v0.10 (§60): drop / throw
       // §103: zoom — the glass kept up until zoom off, Esc or a menu
       spyglass: { carried: () => spyglassCarried(), lock: (z) => spyglass.lock(z), unlock: () => spyglass.unlock() },
@@ -3631,7 +3781,12 @@ export function boot(win, doc) {
     if (zombieTarget) return strikeInReach(zombieTarget) ? 'Zombie · click: hit it' : tooFarHint('Zombie');
     // §5.5: Creative breaking is instant, so a cell holding survival items is protected (and says why).
     if (hit && isProtectedCell(hit)) return HINT.protectedCell;
-    return blockHintText() ?? drawHintText() ?? glassHintText(); // §100: thrown by holding Place; §103 the glass
+    return vehicleHintText() ?? blockHintText() ?? drawHintText() ?? glassHintText() ?? gunHintText(); // §111 a vehicle; §100: thrown by holding Place; §103 the glass; §110.6 the gun
+  }
+
+  /** §111: the vehicle under the crosshair, and what the thing in hand does to it. */
+  function vehicleHintText() {
+    return vehicleControl.hintText();
   }
 
   /** The circuit part, Powder Keg, Black Hole and Rune Block hints (both modes, §4.9, §3.3). */
@@ -3641,11 +3796,26 @@ export function boot(win, doc) {
       const on = !!blockPhysics && blockPhysics.isEnabled('explosions');
       return kegHintText(on, on && blockPhysics.explosions.isBurning(h.q, h.y, h.r));
     }
+    if (h && h.blockId === BLOCK.PORTAL_GENERATOR) {
+      // §110: its supply as the circuits read it (§110.5), then what its wormhole is doing
+      const supply = circuits ? circuits.hintFor(h.q, h.y, h.r) : null;
+      const doing = portals.describe(h.q, h.y, h.r);
+      if (supply || doing) return [supply || 'Portal Generator', doing].filter(Boolean).join(' · ');
+    }
     if (h && circuits && isPart(h.blockId)) {
       const text = circuits.hintFor(h.q, h.y, h.r);
       if (text) return text;
     }
-    if (h && h.blockId === BLOCK.BLACK_HOLE) return 'Black Hole · walk straight away · left-click: break its core';
+    if (h && h.blockId === BLOCK.BLACK_HOLE) {
+      // §109: its mass, its charge once a seed has gone in, and the one thing that ends it
+      const [hx, hz] = hexToWorld(h.q, h.r);
+      const hole = blackHoles.nearest(hx, h.y + 0.5, hz, 2);
+      if (!hole) return 'Black Hole · keep well away';
+      const charged = hole.charge > 0 ? ` · charge ${Math.round(Math.min(1, (hole.charge * BLACK_HOLE_SEED_MASS_T) / hole.mass) * 100)} %` : '';
+      return hole.phase === PHASE.EVAPORATE
+        ? `Black Hole · ${massText(hole.mass)} · evaporating`
+        : `Black Hole · ${massText(hole.mass)}${charged} · keep well away · only a Hawking Seed ends it`;
+    }
     if (!h || h.blockId !== BLOCK.RUNE_BLOCK) return null;
     const rune = runeStore.get(runeKey(h.q, h.y, h.r));
     const label = rune && rune.label ? `${rune.label} · ` : '';
@@ -4424,6 +4594,7 @@ export function boot(win, doc) {
       if (riding === a) dismountHorse(); // the rider is the black hole's own business (stepBlackHoles)
       animals.remove(a); // frees its snare too
       if (animalTarget && animalTarget.animal === a) animalTarget = null;
+      blackHoles.feed(hole, whatOfBeing(a.kind)); // §109: its mass, and the hole remembers
       if (!infall.addMob('animal', a, hole.cx, hole.cy, hole.cz)) animalVoice(a, 1);
     }
   }
@@ -4615,6 +4786,47 @@ export function boot(win, doc) {
     } else if (why === 'time' || why === 'clear') {
       particles.emit('dust', it.x, it.y, it.z, 4, { color: [0.85, 0.85, 0.8], spread: 0.15 });
     }
+  }
+
+  /**
+   * §111: what a vehicle's round, its blast or its bumper does to a creature. A tame one and (Creative) any animal is only
+   * shoved, as by a thrown stone. @param {{ kind: string, mob: * }} target
+   */
+  function strikeMob(target, power, fromX, fromZ) {
+    const real = survival.inSurvival;
+    const b = target.mob;
+    if (target.kind === 'zombie') {
+      if (!zombies.list.includes(b)) return;
+      const res = zombies.hit(b, fromX, fromZ, Math.max(1, power));
+      if (res === 'ko') {
+        zombieGone(b, 'ko');
+        if (real) flyStacks(zombieDrops(b), b.x, b.y + ZOMBIE_HEIGHT / 2, b.z);
+      } else if (res === 'hit') audio.playZombieHurt(zombieVolume(b));
+    } else if (target.kind === 'animal') {
+      if (!animals.list.includes(b) || b === riding) return;
+      const res = animals.wound(b, real && !b.tamed && isBodyAnimal(b) ? power : 0, fromX, fromZ);
+      if (res === 'dead') animalDied(b, real);
+      else if (res === 'hit') animalVoice(b, 1);
+    } else {
+      if (!pigs.list.includes(b)) return;
+      if (real && !b.tamed) {
+        const res = pigs.wound(b, power, fromX, fromZ);
+        if (res === 'dead') {
+          particles.emit('dust', b.x, b.y + 0.45, b.z, 22, { color: [0.66, 0.57, 0.57], spread: 0.45 });
+          flyStacks(youngDrops(b, rollMobDrops('pig', Math.random)), b.x, b.y + 0.45, b.z);
+        }
+        audio.playSqueal(zombieVolume(b));
+      } else if (pigs.hit(b, fromX, fromZ)) audio.playSqueal(zombieVolume(b));
+    }
+  }
+
+  /** §111: the creatures a vehicle or a blast may reach, as strikeMob's targets. */
+  function vehicleMobs() {
+    const out = [];
+    for (const z of zombies.list) if (world.hasChunkAt(z.x, z.z)) out.push({ kind: 'zombie', mob: z });
+    for (const p of pigs.list) if (world.hasChunkAt(p.x, p.z)) out.push({ kind: 'pig', mob: p });
+    for (const a of animals.list) if (isBodyAnimal(a) && a !== riding && world.hasChunkAt(a.x, a.z)) out.push({ kind: 'animal', mob: a });
+    return out;
   }
 
   /** One step of the loose items: only Survival collects real items; ghosts fly in either mode. */
@@ -5068,6 +5280,76 @@ export function boot(win, doc) {
     return glassHint(spyglass, touchOn);
   }
 
+  /** §111: Place with a vehicle in hand stands it on the ground. @returns {boolean} Place was this */
+  function vehiclePlaceStep(mouse) {
+    if (!VEHICLE_KEYS.includes(heldItemKey() ?? '')) return false;
+    draw.cancel();
+    const shift = controls.isDown('ShiftLeft') || controls.isDown('ShiftRight');
+    if (controlLatch.on || (!!mouse.rightPressed && !!hit && !shift && latchEnv.isControl(hit.blockId))) return false;
+    return vehicleControl.placeStep(mouse);
+  }
+
+  /**
+   * §110.6: Place with the Portal Gun in hand fires it (both modes), once a press. A press on a circuit control without
+   * Shift, and the hold the control latch keeps on it, are left to the control. @returns {boolean} Place was this
+   */
+  function gunPlaceStep(mouse) {
+    if (heldItemKey() !== PORTAL_GUN_KEY) return false;
+    draw.cancel();
+    const shift = controls.isDown('ShiftLeft') || controls.isDown('ShiftRight');
+    if (controlLatch.on || (!!mouse.rightPressed && !!hit && !shift && latchEnv.isControl(hit.blockId))) return false;
+    if (mouse.rightPressed) firePortalGun();
+    return true;
+  }
+
+  /**
+   * §110.6: one shot. The shot flies straight along the look to the first solid block within PORTAL_GUN_RANGE and the
+   * mouth opens touching it (its centre one radius out along the face it landed on); with nothing in the way it opens in
+   * the air at that range. The capacitor then takes PORTAL_GUN_COOLDOWN_S to charge again. A mouth that would open on
+   * top of the shooter (nearer than PORTAL_GUN_NEAR) is refused. @returns {boolean} a wormhole was opened
+   */
+  function firePortalGun() {
+    if (!world || !player) return false;
+    if (fxTime < gunReadyAt) return false;
+    const eyeY = player.y + getEyeHeight(player);
+    const d = lookVector(controls.yaw, controls.pitch, gunDir);
+    const ray = raycastHex(world.getBlock, player.x, eyeY, player.z, d[0], d[1], d[2], PORTAL_GUN_RANGE, isSolid);
+    const dist = ray ? ray.distance : PORTAL_GUN_RANGE;
+    let x = player.x + d[0] * dist;
+    let y = eyeY + d[1] * dist;
+    let z = player.z + d[2] * dist;
+    if (ray && ray.face >= 0) {
+      x += ray.nx * PORTAL_RADIUS;
+      y += ray.ny * PORTAL_RADIUS;
+      z += ray.nz * PORTAL_RADIUS;
+    }
+    y = Math.max(PORTAL_RADIUS, Math.min(WORLD_HEIGHT - PORTAL_RADIUS, y));
+    if (Math.hypot(x - player.x, y - eyeY, z - player.z) < PORTAL_GUN_NEAR) {
+      showHint('Too close: aim the Portal Gun farther away');
+      playCircuitSound('relayClick', player.x, eyeY, player.z, 0.5);
+      return false;
+    }
+    gunReadyAt = fxTime + PORTAL_GUN_COOLDOWN_S;
+    const shot = portals.shoot(x, y, z, shotHold(Math.random()));
+    playCircuitSound('sparkZap', player.x, eyeY, player.z, 0.7);
+    // the bolt: a line of teal sparks from the hand to the mouth
+    const n = Math.max(3, Math.min(14, Math.round(dist / 3)));
+    for (let i = 1; i <= n; i++) {
+      const k = (i / (n + 1)) * dist;
+      particles.emit('sparks', player.x + d[0] * k, eyeY - 0.25 + d[1] * k, player.z + d[2] * k, 2, { color: [0.45, 1, 0.94], speed: 0.6, spread: 0.15 });
+    }
+    gunPairedShot = shot.mate !== null;
+    return true;
+  }
+
+  /** §110.6: the hint with the Portal Gun in hand, when nothing else is said. */
+  function gunHintText() {
+    if (heldItemKey() !== PORTAL_GUN_KEY) return null;
+    const use = touchOn ? 'Place' : 'right-click';
+    if (fxTime < gunReadyAt) return gunPairedShot ? 'Portal Gun · the two mouths are joined: walk in' : `Portal Gun · charging · ${use} again to join a second mouth to this one`;
+    return `Portal Gun · ${use}: open a wormhole where you aim (it lasts a few seconds)`;
+  }
+
   /** Put one `key` into the selected slot when it is empty (a drunk pot comes back into the hand), else anywhere. */
   function giveToHand(key) {
     if (!pack.slots[selected]) pack.setSlot(selected, { k: key, n: 1 });
@@ -5108,6 +5390,8 @@ export function boot(win, doc) {
   /** Instant damage (§9.5 hurt): only while Survival is active; a lethal one only sets pendingDeath (never die() here). */
   function hurt(amount, cause) {
     if (!survival.active || !(amount > 0)) return;
+    // §111: aboard, the hull takes what strikes from outside
+    if ((cause === 'zombie' || cause === 'bear' || cause === 'blast' || cause === 'log' || cause === 'crush') && vehicleControl.shield(amount)) return;
     if (survival.damage(amount, cause)) {
       pendingDeath ??= cause; // die() closes the book itself without resuming play (no pointer lock under the death screen)
       return;
@@ -5142,6 +5426,7 @@ export function boot(win, doc) {
   function die(cause) {
     loose.release(); // §60: what was flying to the player falls where it is
     if (riding) dismountHorse();
+    if (vehicleControl.riding()) vehicleControl.leave(); // §111
     // 1. The screen open over the running world: the pack screen (its cursor stack goes back first; overflow is lost), the
     // field book, or the device panel (its label flushes as it closes; its key capture goes with it).
     const open = screenClosedOnDeath(state);
@@ -5421,7 +5706,7 @@ export function boot(win, doc) {
       const need = canHarvest(brickHit.blockId, tool) ? digSlowHint(digState, brickDigTarget(brickHit), tool) : harvestHint(brickHit.blockId);
       if (need) return need;
     }
-    return blockHintText() ?? drawHintText() ?? glassHintText(); // §100: thrown by holding Place; §103 the glass
+    return vehicleHintText() ?? blockHintText() ?? drawHintText() ?? glassHintText() ?? gunHintText(); // §111 a vehicle; §100: thrown by holding Place; §103 the glass; §110.6 the gun
   }
 
   /**
@@ -6136,7 +6421,7 @@ export function boot(win, doc) {
       if (mouse.rightPressed) openBook(); // §14.2: RMB opens it at once, no hold
       return;
     }
-    if (glassPlaceStep(mouse) || drawStep(mouse, dt)) {
+    if (glassPlaceStep(mouse) || vehiclePlaceStep(mouse) || gunPlaceStep(mouse) || drawStep(mouse, dt)) {
       // §103: the Spyglass in hand: Place held looks through it. §100: a spear or a bow in hand: Place draws it back, and
       // letting go throws or shoots
       useState.step(dt, null, false);
@@ -6631,6 +6916,9 @@ export function boot(win, doc) {
       ...survivalSaveFields({ gen: world.gen, survival, pack, fireSlots, containers, loose }),
       // v0.10 (DESIGN-circuits §6.4): the two switches and the configured parts (storage orders them after containers).
       blackholes: blackHoles.enabled,
+      holes: blackHoles.exportHoles(), // §109.8: masses, charges and memories (storage omits an empty list)
+      vehicles: vehicleControl.vehicles.export(), // §111 (omitted when there are none)
+      portals: portals.export(), // §110.4: the generators' order and snaps (omitted when there are none; never a shot)
       circuits: circuits ? circuits.enabled : true,
       circuitParts: circuitStore.export(),
       meta: { name: worldName, createdAt: worldCreatedAt, lastPlayed: Date.now() }, // §41: the slot's name and times
@@ -6707,7 +6995,8 @@ export function boot(win, doc) {
       || zombies.switchVersion !== savedZombieSwitch || watcher.switchVersion !== savedWatcherSwitch
       || watcher.lastNight !== savedWatcherNight
       // v0.10 (§6.6 step 11): a configured part, or the circuits / black holes switch
-      || circuitStore.version !== savedPartsVersion || blackHoles.switchVersion !== savedBlackHoleSwitch
+      || circuitStore.version !== savedPartsVersion || blackHoles.switchVersion !== savedBlackHoleSwitch || blackHoles.stateVersion !== savedHoleState
+      || portals.version !== savedPortalsVersion || vehicleControl.vehicles.version !== savedVehiclesVersion
       || (circuits !== null && circuits.switchVersion !== savedCircuitSwitch);
     // Survival (§9.5 step 13): an active survival saves every interval (the vitals change all the time), and any change of
     // the mode, the pack, the containers or the fire spots saves too.
@@ -6721,6 +7010,9 @@ export function boot(win, doc) {
   function markCircuitsSaved() {
     savedPartsVersion = circuitStore.version;
     savedBlackHoleSwitch = blackHoles.switchVersion;
+    savedHoleState = blackHoles.stateVersion;
+    savedPortalsVersion = portals.version;
+    savedVehiclesVersion = vehicleControl.vehicles.version;
     savedCircuitSwitch = circuits ? circuits.switchVersion : 0;
   }
 
@@ -6885,6 +7177,16 @@ export function boot(win, doc) {
     circuitRenderer.syncMoving(null);
     fallingRenderer.setFlash(0, 0, 0, 0);
     blackHoles.loadFromEdits(world.edits);
+    blackHoles.importHoles(restoring ? restoring.holes : null); // §109.8: their masses, charges and memories
+    savedHoleState = blackHoles.stateVersion;
+    // §110: the generators (from the edits), their order and tuning (from the save), the world's seed for the loose ends
+    portals.setWorld(world.seed, (q, r) => loadedWorld.getSurfaceHeight(q, r));
+    portals.load(world.edits, restoring ? restoring.portals : null);
+    vehicleControl.clear(); // §111
+    vehicleControl.vehicles.load(restoring ? restoring.vehicles : null);
+    savedVehiclesVersion = vehicleControl.vehicles.version;
+    blockPhysics.explosions.onBlast = (x, y, z, r) => vehicleControl.blast(x, y, z, r);
+    savedPortalsVersion = portals.version;
     circuits.loadFromEdits(world.edits); // after the holes, settling (§4.7)
     resetCircuitSession();
     campfires.loadFromEdits(world.edits);
@@ -7220,6 +7522,9 @@ export function boot(win, doc) {
       const res = blackHoles.activate(q, y, r, blackHoleWorld);
       return { ok: res.ok, message: res.message, named: sceneNamed };
     }
+    if (name.startsWith('bh-')) return buildHoleScene(name.slice(3), fx, fz, feet); // §109
+    if (name === 'portals' || name === 'portals-closing' || name === 'portal-gun') return buildPortalScene(fx, fz, feet, name === 'portals', name === 'portal-gun'); // §110
+    if (name === 'vehicles' || name.startsWith('vehicle-')) return buildVehicleScene(name.slice(8)); // §111
     if (name === 'wind' || name === 'wind-rain') return buildWindScene(fx, fz, feet, name === 'wind-rain');
     if (name === 'zombies' || name === 'crowd' || name === 'watcher' || name === 'phantom') return buildFigureScene(name, fx, fz);
     if (Object.hasOwn(ANIMAL_SCENES, name)) return buildAnimalScene(fx, fz, feet, /** @type {'animals'|'animal-variants'|'animal-close'} */ (name));
@@ -7684,6 +7989,7 @@ export function boot(win, doc) {
     circuitRenderer.setGeometry(null);
     circuitRenderer.syncOverlays([], fxTime, 0);
     vortexRenderer.sync([], fxTime, [0, 0, 0]);
+    portalRenderer.sync([], fxTime);
     droneLoop.set(0, 1);
   }
 
@@ -7692,6 +7998,12 @@ export function boot(win, doc) {
     circuits = null;
     circuitStore.clear();
     blackHoles.clear();
+    portals.clear(); // §110
+    vehicleControl.clear(); // §111
+    vehicleHud.show(null);
+    vehicleHud.ring(null);
+    vehicleRenderer.sync([], [], 0);
+    portalAnchorCount = 0;
     resetCircuitSession();
   }
 
@@ -8000,6 +8312,7 @@ export function boot(win, doc) {
       player.landSpeed = 0;
       teleportFrame = true;
       if (survival.inSurvival) survival.fallGrace = true;
+      if (vehicleControl.riding()) vehicleControl.leave(true); // §111: … and the vehicle
       if (riding) {
         animals.dismount(riding); // a teleport leaves the horse behind
         riding = null;
@@ -8046,6 +8359,8 @@ export function boot(win, doc) {
         return null;
       }
       if (glassPlaceStep(mouse)) return 'glass'; // §103
+      if (vehiclePlaceStep(mouse)) return 'vehicle'; // §111
+      if (gunPlaceStep(mouse)) return 'gun'; // §110.6
       if (drawStep(mouse, dt)) return 'draw'; // §100
       return rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);
     },
@@ -8086,6 +8401,7 @@ export function boot(win, doc) {
     /** §69: R on the animal under the crosshair (feed, shear, ride, sit), and the horse being ridden. */
     animalR: () => animalR(),
     getRiding: () => riding,
+    vehicleControl, // §111
     // §91: the view and the avatar (probes and screenshots); nothing is stored
     getView: () => viewMode,
     setView(mode) {
@@ -8272,8 +8588,10 @@ export function boot(win, doc) {
    */
   function stepBlackHoles(dt) {
     if (blackHoles.size === 0 && !blackHoles.busy) return;
+    blackHoles.setClock(day, time); // §109.7: the moment the memory writes down
     if (blackHoles.size > 0) {
       const swallowed = blackHoles.swallowing(player);
+      if (swallowed && !(survival.inSurvival && survival.dead)) blackHoles.feed(swallowed, whatOfBeing('player'));
       if (swallowed && survival.active) {
         // Survival (§2.4): swallowed is a death, and the belongings go with you (no teleport; the checkpoint runs die()).
         pendingDeath ??= 'blackhole';
@@ -8310,8 +8628,56 @@ export function boot(win, doc) {
         crunched = true;
       }
     }
+    if (dt > 0) stepLooseInHoles(dt);
     blackHoleEvents(eyeY);
     if (dt > 0) streamVortexParticles(dt, eyeY);
+  }
+
+  /**
+   * §109.3: loose items are in the flow too. One lying or flying where the flow is at least LOOSE_FLOW_MIN is carried
+   * along it (it wakes when it was at rest); one that reaches a horizon is gone — the hole gains its mass and remembers it, and a Hawking Seed charges
+   * the hole (a Creative throw's ghost counts as well: that is how a seed is thrown in from a safe distance).
+   */
+  /** @type {[number, number, number]} scratch: the flow at a loose item */
+  const looseFlow = [0, 0, 0];
+  /** scratch: the loose items a hole swallowed this frame */
+  const swallowedLoose = new Set();
+
+  function stepLooseInHoles(dt) {
+    if (loose.count === 0 || blackHoles.size === 0 || !blackHoles.enabled) return;
+    let gone = false;
+    for (const it of loose.list) {
+      if (it.mode !== 'fly' && it.mode !== 'rest') continue;
+      const hole = blackHoles.swallowingPoint(it.x, it.y, it.z);
+      if (hole) {
+        const def = getItem(it.s.k);
+        const blockId = def && def.kind === 'block' ? iconBlockFor(it.s.k) : -1;
+        if (blockId === BLOCK.HAWKING_SEED) blackHoles.feed(hole, BLOCK.HAWKING_SEED, it.s.n);
+        else if (!it.ghost) {
+          if (blockId > 0) blackHoles.feed(hole, blockId, it.s.n);
+          else blackHoles.feed(hole, WHAT_ITEM, it.s.n, ITEM_MASS_T * it.s.n);
+        }
+        particles.emit('infall', it.x, it.y, it.z, 3, { spread: 0.1, speed: 0.4 });
+        swallowedLoose.add(it);
+        gone = true;
+        continue;
+      }
+      blackHoles.flowAt(it.x, it.y, it.z, looseFlow);
+      if (Math.hypot(looseFlow[0], looseFlow[1], looseFlow[2]) < LOOSE_FLOW_MIN) continue;
+      // a small thing is carried by the flow: its velocity closes on the flow's at LOOSE_FLOW_RATE
+      const k = 1 - Math.exp(-LOOSE_FLOW_RATE * dt);
+      it.vx += (looseFlow[0] - it.vx) * k;
+      it.vy += (looseFlow[1] - it.vy) * k;
+      it.vz += (looseFlow[2] - it.vz) * k;
+      if (it.mode === 'rest') {
+        it.mode = 'fly';
+        it.t = 0;
+      }
+    }
+    if (gone) {
+      loose.list = loose.list.filter((it) => !swallowedLoose.has(it));
+      swallowedLoose.clear();
+    }
   }
 
   /**
@@ -8338,8 +8704,11 @@ export function boot(win, doc) {
           playCircuitSound('bhArm', e.cx, e.cy, e.cz, 1);
           break;
         case 'flash': {
+          // §109: the explosion — a storm of white-hot sparks, then slower embers and the dust it throws up
           playCircuitSound('bhFlash', e.cx, e.cy, e.cz, 1);
-          particles.emit('sparks', e.cx, e.cy, e.cz, 24, { color: [1, 1, 1], speed: 1.2 });
+          particles.emit('sparks', e.cx, e.cy, e.cz, 140, { color: [1, 1, 1], speed: 13, spread: 0.6 });
+          particles.emit('sparks', e.cx, e.cy, e.cz, 90, { color: [1, 0.78, 0.4], speed: 7, spread: 1.2 });
+          particles.emit('dust', e.cx, e.cy, e.cz, 60, { speed: 5, spread: 2.5 });
           const level = flashLevelFor(e, eyeY);
           if (level > 0 && (!flashTrigger || level > flashTrigger.level)) flashTrigger = { level };
           break;
@@ -8354,11 +8723,335 @@ export function boot(win, doc) {
           playCircuitSound('bhCollapse', e.cx, e.cy, e.cz, 1);
           particles.emit('infall', e.cx, e.cy, e.cz, 24, { speed: 4 });
           break;
+        case 'merged': {
+          // §109.5: the ring-down — a flash, a crack, sparks thrown out along the orbit's plane, and one Hawking Seed
+          playCircuitSound('bhFlash', e.cx, e.cy, e.cz, 1);
+          playCircuitSound('bhImplode', e.cx, e.cy, e.cz, 0.8);
+          particles.emit('sparks', e.cx, e.cy, e.cz, 120, { color: [1, 0.89, 0.72], speed: 11, spread: 0.8 });
+          const level = flashLevelFor(e, eyeY) * 0.7;
+          if (level > 0 && (!flashTrigger || level > flashTrigger.level)) flashTrigger = { level };
+          ejectSeed(e);
+          logLine(`Two black holes merged: ${massText(e.mass ?? 0)} now, ${massText(e.lost ?? 0)} radiated away as gravitational waves.`);
+          break;
+        }
+        case 'charged':
+          playCircuitSound('bhArm', e.cx, e.cy, e.cz, 1);
+          particles.emit('sparks', e.cx, e.cy, e.cz, 40, { color: [1, 0.95, 0.63], speed: 5, spread: 0.6 });
+          if ((e.ratio ?? 1) < 1) {
+            logLine(`The black hole took the seed's charge: ${Math.round((e.ratio ?? 0) * 100)} % of what it takes. It needs more Hawking Seeds.`);
+          }
+          break;
+        case 'unbound':
+          playCircuitSound('bhImplode', e.cx, e.cy, e.cz, 1);
+          logLine('The horizon is letting go: the black hole is evaporating. Stand back.');
+          break;
+        case 'radiate':
+          radiateBack(e);
+          break;
+        case 'evaporated': {
+          // §109.6: the last flash — blue-white, a crack, and the light racing out
+          playCircuitSound('bhFlash', e.cx, e.cy, e.cz, 1);
+          playCircuitSound('bhCollapse', e.cx, e.cy, e.cz, 1);
+          particles.emit('sparks', e.cx, e.cy, e.cz, 160, { color: [0.81, 0.89, 1], speed: 14, spread: 0.5 });
+          particles.emit('sparks', e.cx, e.cy, e.cz, 60, { color: [1, 1, 1], speed: 5, spread: 0.8 });
+          const level = flashLevelFor(e, eyeY);
+          if (level > 0 && (!flashTrigger || level > flashTrigger.level)) flashTrigger = { level };
+          logLine(`The black hole is gone: ${massText(e.mass ?? 0)} given back as light.`);
+          break;
+        }
         default:
           break; // formed (the renderer flares from the phase), cancelled
       }
     }
     bhEvents.length = 0;
+  }
+
+  /**
+   * §110: the wormholes. The loose ends wander; the player goes through a mouth when the middle of the body is inside
+   * it (and it did not just come out of it), and so does a loose item — by the wormhole's one map: the same bearing from
+   * the far mouth, the velocity and the look turned about that bearing (portals.reflect). Going through is a teleport
+   * like any other (no fall damage, the horse stays behind); where the far place is not loaded yet the player waits
+   * there until it is.
+   */
+  function stepPortals(dt) {
+    if (portals.size === 0) return;
+    // §110.5: the fields follow their supply; a wormhole opening, pinching off or snapping away is heard and seen
+    for (const e of portals.update(dt, /** @type {*} */ (player).wormhole, portalPowered)) {
+      const rim = e.paired ? [0.45, 1, 0.94] : [1, 0.72, 0.3];
+      if (e.type === 'collapsed') {
+        playCircuitSound('sparkZap', e.x, e.y, e.z, 0.9);
+        particles.emit('sparks', e.x, e.y, e.z, 70, { color: [1, 0.35, 0.15], speed: 6, spread: 1 });
+        particles.emit('sparks', e.x, e.y, e.z, 20, { color: [1, 1, 1], speed: 2, spread: 1 });
+        if (!e.paired) particles.emit('sparks', e.fx, e.fy, e.fz, 50, { color: [1, 0.35, 0.15], speed: 6, spread: 1 });
+      } else if (e.type === 'opened') {
+        playCircuitSound(e.shot ? 'sparkZap' : 'relayClick', e.x, e.y, e.z, e.shot ? 0.5 : 0.8);
+        particles.emit('sparks', e.x, e.y, e.z, e.shot ? 40 : 24, { color: rim, speed: e.shot ? 4 : 2.5, spread: 1 });
+      } else {
+        playCircuitSound('sparkZap', e.x, e.y, e.z, 0.35);
+        particles.emit('sparks', e.x, e.y, e.z, 16, { color: rim, speed: 2, spread: 1 });
+        particles.emit('sparks', e.fx, e.fy, e.fz, 30, { color: rim, speed: 3, spread: 1 });
+      }
+    }
+    const half = PLAYER_HEIGHT / 2;
+    const vx = player.vx;
+    const vy = player.vy;
+    const vz = player.vz;
+    const t = portals.transit(/** @type {*} */ (player), player.x, player.y + half, player.z, portalTransit);
+    if (t) {
+      const fromX = player.x;
+      const fromY = player.y + half;
+      const fromZ = player.z;
+      game.teleport(t.x, t.y - half, t.z);
+      const v = reflect([vx, vy, vz], t.n);
+      player.vx = v[0];
+      player.vy = v[1];
+      player.vz = v[2];
+      const [yaw, pitch] = lookAngles(reflect(lookVector(controls.yaw, controls.pitch), t.n));
+      controls.yaw = yaw;
+      controls.pitch = pitch;
+      // a dark blink, a whoosh, and a puff of light at both ends
+      flashState.level = VOID_FLASH_LEVEL * 0.6;
+      flashState.sinceStart = 0;
+      flashKind = 'void';
+      audio.playRecipe('bhSwallow', 0.7);
+      particles.emit('sparks', fromX, fromY, fromZ, 30, { color: [0.45, 1, 0.94], speed: 3, spread: 0.6 });
+      particles.emit('sparks', t.x, t.y, t.z, 30, { color: [0.45, 1, 0.94], speed: 3, spread: 0.6 });
+    }
+    if (loose.count === 0) return;
+    for (const it of loose.list) {
+      if (it.mode !== 'fly' && it.mode !== 'rest') continue;
+      const li = portals.transit(/** @type {*} */ (it), it.x, it.y, it.z, portalTransit, true); // a thrown thing passes any open throat
+      if (!li) continue;
+      const v = reflect([it.vx, it.vy, it.vz], li.n);
+      it.x = li.x;
+      it.y = li.y;
+      it.z = li.z;
+      it.vx = v[0];
+      it.vy = v[1];
+      it.vz = v[2];
+      it.mode = 'fly';
+      it.t = 0;
+    }
+  }
+
+  /**
+   * §110 `?scene=portals` (screenshots; `?ahead=` metres, default 6): three Portal Generators — the first ahead to the
+   * right, joined to the second 60 m off (they were placed first and second), and a third ahead to the left, the odd one
+   * out: unpaired, its far end wanders. Each has a Voltaic Battery wired to it and its field up already (§110.5).
+   * `?scene=portals-closing`: the same with no batteries — the wormholes are collapsing. `?scene=portal-gun` (§110.6):
+   * no generator; two shots of the Portal Gun ahead, joined, and a third farther right on its own.
+   */
+  function buildPortalScene(fx, fz, feet, powered = true, gun = false) {
+    const ahead = Number.isFinite(params.ahead) ? /** @type {number} */ (params.ahead) : 6;
+    const px = player.x + fx * ahead;
+    const pz = player.z + fz * ahead;
+    /** @returns {number} the first clear cell over the ground at the cell nearest (x, z) */
+    const groundAt = (x, z) => {
+      const [q, r] = worldToHex(x, z);
+      let y = Math.min(WORLD_HEIGHT - 8, feet + 8);
+      while (y > 1 && !isSolid(world.getBlock(q, y - 1, r))) y--;
+      return y;
+    };
+    if (gun) {
+      // the mouths rest on the ground, as a shot at the ground leaves them
+      const shot = (x, z, hold) => portals.shoot(x, groundAt(x, z) + PORTAL_RADIUS, z, hold);
+      shot(px - fz * 2.6, pz + fx * 2.6, 8);
+      shot(px + fx * 14 + fz * 3, pz + fz * 14 - fx * 3, 8);
+      shot(px + fz * 4.5, pz - fx * 4.5, 8);
+      return { ok: true, message: 'three shots of the Portal Gun ahead: two joined (right, and 14 m on), one on its own (left)' };
+    }
+    /** Clear the column over (q, y, r) and give it ground to stand on. */
+    const level = (q, y, r) => {
+      for (let k = y; k < y + 5; k++) if (world.getBlock(q, k, r) !== BLOCK.AIR) world.setBlock(q, k, r, BLOCK.AIR);
+      if (!isSolid(world.getBlock(q, y - 1, r))) world.setBlock(q, y - 1, r, BLOCK.STONE);
+    };
+    /** @returns {boolean} a generator on the ground at the cell nearest (x, z), a battery wired to it */
+    const stand = (x, z) => {
+      const [q, r] = worldToHex(x, z);
+      const y = groundAt(x, z);
+      level(q, y, r);
+      if (!world.setBlock(q, y, r, BLOCK.PORTAL_GENERATOR)) return false;
+      if (!powered) return true;
+      level(q + 1, y, r);
+      level(q + 2, y, r);
+      return world.setBlock(q + 1, y, r, BLOCK.COPPER_WIRE) && world.setBlock(q + 2, y, r, BLOCK.VOLTAIC_BATTERY);
+    };
+    const ok = stand(px - fz * 2.6, pz + fx * 2.6)
+      && stand(player.x + fx * (ahead + 60) + fz * 25, player.z + fz * (ahead + 60) - fx * 25)
+      && stand(px + fz * 2.6, pz - fx * 2.6);
+    portals.stage(1); // the fields are up when the picture is taken (without power they fall from here)
+    if (!ok) return { ok: false, message: 'could not stand the Portal Generators' };
+    return powered
+      ? { ok: true, message: 'two joined Portal Generators (the first two placed) and one unpaired ahead, each on a battery' }
+      : { ok: true, message: 'three Portal Generators with no power ahead: their wormholes are collapsing' };
+  }
+
+  /**
+   * §111 `?scene=vehicles` (screenshots; `?ahead=` metres, default 11): the three vehicles side by side ahead, on a levelled
+   * strip. `?scene=vehicle-humvee|tank|helicopter`: aboard one — the gunner's seat where it has one, the helicopter in the air.
+   * @param {string} which  '' or a kind
+   */
+  function buildVehicleScene(which) {
+    const V = vehicleControl.vehicles;
+    const [fx, fz] = yawToForward(controls.yaw);
+    const feet = Math.floor(player.y + 1e-3);
+    const ahead = Number.isFinite(params.ahead) ? /** @type {number} */ (params.ahead) : 11;
+    /** a round of flat ground, `y` its top */
+    const level = (x, z, radius, y) => {
+      const [q0, r0] = worldToHex(x, z);
+      const n = Math.ceil(radius) + 1;
+      for (let q = q0 - n * 2; q <= q0 + n * 2; q++) {
+        for (let r = r0 - n * 2; r <= r0 + n * 2; r++) {
+          const [cx, cz] = hexToWorld(q, r);
+          if (Math.hypot(cx - x, cz - z) > radius || !world.hasChunkAtCell(q, r)) continue;
+          for (let k = y; k < Math.min(WORLD_HEIGHT, y + 12); k++) if (world.getBlock(q, k, r) !== BLOCK.AIR) world.setBlock(q, k, r, BLOCK.AIR);
+          for (let k = y - 1; k > y - 4 && k > 0; k--) {
+            if (!isSolid(world.getBlock(q, k, r))) world.setBlock(q, k, r, k === y - 1 ? BLOCK.GRASS_BLOCK : BLOCK.DIRT);
+          }
+        }
+      }
+    };
+    if (which && !VEHICLE_KEYS.includes(which)) return { ok: false, message: 'no such vehicle' };
+    if (which) {
+      const x = player.x + fx * 6;
+      const z = player.z + fz * 6;
+      level(x, z, 16, feet);
+      const res = V.place(which, x, feet, z, controls.yaw, world.getBlock);
+      if (!res.ok) return { ok: false, message: res.message };
+      if (which === 'helicopter') {
+        res.vehicle.y += 14;
+        res.vehicle.rotor = 1;
+        res.vehicle.onGround = false;
+      }
+      vehicleControl.boardNow(res.vehicle, which === 'tank' ? 1 : 0);
+      return { ok: true, message: `aboard the ${which}` };
+    }
+    const placed = [];
+    for (const [k, side, along] of /** @type {Array<[string, number, number]>} */ ([['humvee', -6.5, 0], ['tank', 0, 1], ['helicopter', 8.5, 3]])) {
+      const x = player.x + fx * (ahead + along) - fz * side;
+      const z = player.z + fz * (ahead + along) + fx * side;
+      level(x, z, k === 'helicopter' ? 8 : 6, feet);
+      const res = V.place(k, x, feet, z, controls.yaw + 2.5, world.getBlock);
+      if (!res.ok) return { ok: false, message: `${k}: ${res.message}` };
+      placed.push(k);
+    }
+    return { ok: true, message: `${placed.join(', ')} ahead` };
+  }
+
+  /**
+   * §109 `?scene=bh-…` (screenshots; `?ahead=` metres, default 9): black holes staged in a chosen state, three cells
+   * above the ground ahead — `explode` (a third of the way through FLASH), `implode` (half-way), `vortex`, `big` (three
+   * seed masses), `charged` (three seed masses and three of the four Hawking Seeds it takes), `evaporate` (70 % gone), `pair` (two in
+   * orbit, 5 m apart) and `merge` (two touching: the shock ring).
+   * @param {string} kind
+   */
+  function buildHoleScene(kind, fx, fz, feet) {
+    const ahead = Number.isFinite(params.ahead) ? /** @type {number} */ (params.ahead) : 9;
+    const px = player.x + fx * ahead;
+    const pz = player.z + fz * ahead;
+    const [q0, r0] = worldToHex(px, pz);
+    let y = Math.min(WORLD_HEIGHT - 8, feet + 8);
+    while (y > 1 && !isSolid(world.getBlock(q0, y - 1, r0))) y--;
+    y += 3;
+    /** @returns {*} a settled vortex at the cell nearest (x, z) */
+    const settle = (x, z, mass = BLACK_HOLE_SEED_MASS_T) => {
+      const [q, r] = worldToHex(x, z);
+      if (!world.setBlock(q, y, r, BLOCK.BLACK_HOLE)) return null;
+      const h = blackHoles.holes.get(`${q},${y},${r}`);
+      if (!h) return null;
+      h.age = Infinity;
+      h.phase = PHASE.VORTEX;
+      h.s = 1;
+      h.mass = mass;
+      blackHoles.feed(h, BLOCK.STONE, 1); // one cell: it works out its radii again
+      return h;
+    };
+    const fail = { ok: false, message: `could not stage the black hole scene "${kind}" at (${q0}, ${y}, ${r0})` };
+    if (kind === 'explode' || kind === 'implode') {
+      if (!world.setBlock(q0, y, r0, BLOCK.BLACK_HOLE)) return fail;
+      const h = blackHoles.holes.get(`${q0},${y},${r0}`);
+      if (!h) return fail;
+      h.age = kind === 'explode' ? 0.4 + 0.3 * 0.9 : 0.4 + 0.9 + 0.5 * 1.6;
+    } else if (kind === 'pair') {
+      const a = settle(px - fz * 2.5, pz + fx * 2.5);
+      const b = settle(px + fz * 2.5, pz - fx * 2.5);
+      if (!a || !b) return fail;
+      a.ux = fx * 2.9;
+      a.uz = fz * 2.9;
+      b.ux = -fx * 2.9;
+      b.uz = -fz * 2.9;
+    } else if (kind === 'merge') {
+      if (!settle(px - fz * 0.6, pz + fx * 0.6) || !settle(px + fz * 0.6, pz - fx * 0.6)) return fail;
+    } else {
+      const h = settle(px, pz, kind === 'vortex' ? BLACK_HOLE_SEED_MASS_T : 3 * BLACK_HOLE_SEED_MASS_T);
+      if (!h) return fail;
+      if (kind === 'charged') blackHoles.feedSeed(h, 3); // three of the four seeds it takes
+      else if (kind === 'evaporate') {
+        blackHoles.feedSeed(h, 4);
+        if (h.evap) h.evap.t = 0.7 * h.evap.tau;
+      } else if (kind !== 'vortex' && kind !== 'big') return { ok: false, message: `unknown scene "bh-${kind}"` };
+    }
+    sceneNamed = { hole: [q0, y, r0] };
+    return { ok: true, message: `black hole scene "${kind}" at (${q0}, ${y}, ${r0})`, named: sceneNamed };
+  }
+
+  /**
+   * §109.5: a merger throws out one Hawking Seed, outward (away from the player's side is no safer: a seeded direction
+   * from the hole's cell) and up, starting outside the new hole's capture radius. Survival: a real item to pick up;
+   * Creative: the block itself is in the picker, so only its ghost flies.
+   */
+  function ejectSeed(e) {
+    const a = ((e.q * 73856093) ^ (e.r * 19349663) ^ (e.y * 83492791)) >>> 0;
+    const ang = (a % 6283) / 1000;
+    const out = 3.6 * Math.sqrt(Math.max(1, e.size ?? 1)) + 1.5;
+    const x = e.cx + Math.cos(ang) * out;
+    const z = e.cz + Math.sin(ang) * out;
+    loose.launch({ k: 'hawking_seed', n: 1 }, x, e.cy + 1, z, Math.cos(ang) * SEED_EJECT_SPEED, SEED_EJECT_SPEED * 0.8, Math.sin(ang) * SEED_EJECT_SPEED,
+      { block: looseBlockOf('hawking_seed'), ghost: !survival.inSurvival, hold: 0.5 });
+  }
+
+  /** How many `radiate` events have come back out (it spreads them round the hole). */
+  let radiated = 0;
+
+  /**
+   * §109.7: an evaporating hole gives back what it remembers — the blocks as loose stacks (at most a stack's worth of
+   * each row; Creative: their ghosts), the animals alive, and the player with a line.
+   */
+  function radiateBack(e) {
+    const what = e.what ?? 0;
+    const n = e.n ?? 1;
+    const ang = (radiated++ * 2.399963) % (Math.PI * 2); // the golden angle: no two in a row the same way
+    const dx = Math.cos(ang);
+    const dz = Math.sin(ang);
+    particles.emit('sparks', e.cx, e.cy, e.cz, 6, { color: [0.81, 0.89, 1], speed: 4, spread: 0.3 });
+    const being = beingOfWhat(what);
+    if (being === 'player') {
+      logLine('The black hole remembers you: it has let your shadow go.');
+      return;
+    }
+    if (being) {
+      // a being comes back alive, set down outside the hole's reach (at most 4 of a row)
+      const dist = 6 + (radiated % 3) * 1.5;
+      const x = e.cx + dx * dist;
+      const z = e.cz + dz * dist;
+      if (!world.hasChunkAt(x, z)) return;
+      const fy = findFreeY(world.getBlock, x, z, Math.max(1, Math.floor(e.cy) - 6), 24);
+      if (fy === null) return;
+      for (let i = 0; i < Math.min(n, 4); i++) {
+        if (being === 'pig') pigs.spawn(x + i * 0.4, fy, z, ang);
+        else if (being === 'zombie') {
+          if (zombies.enabled) zombies.spawn(x + i * 0.4, fy, z, ang);
+        } else if (being !== 'fish') animals.spawn(/** @type {*} */ (being), x + i * 0.4, fy, z, ang);
+      }
+      return;
+    }
+    if (what === WHAT_ITEM || what === BLOCK.HAWKING_SEED || massOfBlock(what) <= 0) return; // as light only
+    const key = getBlockDef(what).name;
+    const def = getItem(key);
+    if (!def || def.kind !== 'block') return;
+    const count = Math.min(n, def.stack > 0 ? def.stack : 64);
+    loose.launch({ k: key, n: count }, e.cx + dx * 0.8, e.cy + 0.3, e.cz + dz * 0.8, dx * RADIATE_SPEED, RADIATE_SPEED * 0.7, dz * RADIATE_SPEED,
+      { block: looseBlockOf(key), ghost: !survival.inSurvival, hold: 0.5 });
   }
 
   /** §2.4.6: how bright a charge's FLASH is on screen — distance, facing and one line-of-sight ray. */
@@ -8405,10 +9098,11 @@ export function boot(win, doc) {
     if (vortexAcc.size > 4 * VORTEX_PARTICLE_HOLES) vortexAcc.clear();
     if (!blackHoles.enabled) return; // a switched-off vortex barely turns (§2.8): no stream
     for (const { h } of near) {
-      const acc = (vortexAcc.get(h.key) ?? 0) + VORTEX_PARTICLES_PER_S * dt;
+      const acc = (vortexAcc.get(h.id) ?? 0) + VORTEX_PARTICLES_PER_S * dt;
       const n = Math.floor(acc);
-      vortexAcc.set(h.key, acc - n);
-      if (n > 0) particles.emitOrbit('infall', h.cx, h.cy, h.cz, n, { rMin: 2.5, rMax: 4.5, hMax: 0.6, color: 0x2e2620, hot: 0xffc890 });
+      vortexAcc.set(h.id, acc - n);
+      const k = Math.max(1, h.size); // §109: a heavier hole's stream starts farther out
+      if (n > 0) particles.emitOrbit('infall', h.cx, h.cy, h.cz, n, { rMin: 2.5 * k, rMax: 4.5 * k, hMax: 0.6 * k, color: 0x2e2620, hot: 0xffc890 });
     }
   }
 
@@ -8459,6 +9153,7 @@ export function boot(win, doc) {
       const hole = blackHoles.swallowing(pig);
       if (!hole) continue;
       pigs.remove(pig);
+      blackHoles.feed(hole, whatOfBeing('pig')); // §109
       // §2.7: it spirals in as a ghost; the squeal comes at the end of its flight (stepInfall). Past the ghost cap, now.
       if (!infall.addMob('pig', pig, hole.cx, hole.cy, hole.cz)) pigGoneSqueal(pig);
     }
@@ -8577,6 +9272,7 @@ export function boot(win, doc) {
       const hole = blackHoles.swallowing(zb);
       if (!hole) continue;
       zombies.remove(zb);
+      blackHoles.feed(hole, whatOfBeing('zombie')); // §109
       // §2.7: a ghost spirals in; the knock-out puff comes at its end (stepInfall). Past the ghost cap, now.
       if (!infall.addMob('zombie', zb, hole.cx, hole.cy, hole.cz)) zombieGone(zb, 'ko');
     }
@@ -8749,7 +9445,7 @@ export function boot(win, doc) {
     knockHurtThisFrame = false;
 
     // Flight is Creative's (§0): in Survival the toggle is consumed and ignored.
-    if (controls.consumeFlyToggle() && !SV) {
+    if (controls.consumeFlyToggle() && !SV && !vehicleControl.riding()) {
       player.flying = !player.flying;
       player.vy = 0;
     }
@@ -8774,11 +9470,12 @@ export function boot(win, doc) {
     if (controls.consumePressed('KeyM')) hud.showSaveToast(audio.toggleMuted() ? 'Sound muted' : 'Sound on');
     if (controls.consumePressed('KeyV')) cycleView(); // §91: first person → behind → in front
     // §60: Q drops the item in hand (Shift: the whole stack), G throws one.
-    if (controls.consumePressed('KeyQ')) {
+    const aboard = vehicleControl.riding() !== null; // §111
+    if (controls.consumePressed('KeyQ') && !aboard) {
       const res = handAction('drop', controls.isDown('ShiftLeft') || controls.isDown('ShiftRight') ? 'all' : 1);
       if (!res.ok && res.loud) logLine(res.message);
     }
-    if (controls.consumePressed('KeyG')) {
+    if (controls.consumePressed('KeyG') && !aboard) {
       const res = handAction('throw', 1);
       if (res.ok) avatarSwing(); // §91
       else if (res.loud) logLine(res.message);
@@ -8786,12 +9483,12 @@ export function boot(win, doc) {
 
     const mouse = controls.consumeMouse();
     // §103: while the Spyglass is up the wheel steps its power (2×, 4×, 8×); else it picks the hotbar slot
-    if (mouse.wheel !== 0 && !spyglass.wheel(mouse.wheel)) selectSlot(wheelSlot(selected, mouse.wheel));
+    if (mouse.wheel !== 0 && !spyglass.wheel(mouse.wheel) && !aboard) selectSlot(wheelSlot(selected, mouse.wheel));
 
     const rPressed = controls.consumePressed('KeyR');
     const shift = controls.isDown('ShiftLeft') || controls.isDown('ShiftRight');
     // §69: R on an animal or a snare comes first, sneaking or not (you sneak up to feed and to shear).
-    if (rPressed && (animalR() || snareR())) {
+    if (rPressed && (vehicleControl.rStep() || animalR() || snareR())) { // §111: a vehicle first (aboard: get out)
       // handled
     } else if (rPressed && shift) {
       editTarget(); // a part's device panel (§4.10) or a rune's editor
@@ -8814,7 +9511,11 @@ export function boot(win, doc) {
     }
 
     // Interaction uses the hit computed at the end of the previous frame (what the highlight showed).
-    if (SV) {
+    if (vehicleControl.riding()) {
+      vehicleControl.driveStep(input, mouse, dt); // §111
+    } else if (vehicleControl.digStep(mouse, shift)) {
+      // a click on a vehicle: nothing behind it is dug (Shift packs it up)
+    } else if (SV) {
       // §6.1 strike or hold to dig; §5.3 / §4.5 place or hold to use; middle mouse only selects (never conjures).
       survivalLeft(mouse, dt);
       if (state !== st0) return;
@@ -8825,7 +9526,7 @@ export function boot(win, doc) {
       leftMouseStep(leftHold, mouse, dt, leftEnv); // a press breaks (or snuffs a burning keg); held, it repeats
       // §4.9: right-click operates a control (Shift: places against it), with the control latch; else it places.
       // §100: with a spear or a bow in hand it draws instead (and throws when let go); §103 the Spyglass looks
-      if (!glassPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);
+      if (!glassPlaceStep(mouse) && !vehiclePlaceStep(mouse) && !gunPlaceStep(mouse) && !drawStep(mouse, dt)) rightMouseStep(controlLatch, mouse, hit, shift, dt, latchEnv);
       else if (!mouse.right) controlLatch.release();
       if (mouse.middlePressed) pickTargeted();
     }
@@ -8849,7 +9550,7 @@ export function boot(win, doc) {
     stepRide(input, dt);
     // §93: the player collides with the bricks exactly (and also when bodies push it: the lookup rides on the state).
     player.brickLookup = world.bricks.getBlock;
-    if (!riding && world.hasChunkAt(player.x, player.z)) stepPlayer(player, input, world.getBlock, dt, world.bricks.getBlock);
+    if (!riding && !vehicleControl.riding() && world.hasChunkAt(player.x, player.z)) stepPlayer(player, input, world.getBlock, dt, world.bricks.getBlock);
     // On a server (DESIGN-multiplayer §4, phase 1) the world's own life is the server's: only the player moves here.
     if (!net) {
       stepBlackHoles(dt);
@@ -8860,10 +9561,12 @@ export function boot(win, doc) {
       if (sceneHold) holdScene(); // §69.1: the lineup stays put for its screenshot
       stepZombies(dt);
       stepWatcher(dt);
+      vehicleControl.step(dt); // §111: they move, and their rounds fly, before the physics step that bursts them
       stepBlockPhysics(dt);
       stepCampfires(dt);
       stepCircuits(dt); // v0.10 (§6.6 step 10): the circuit tick and the infall
     }
+    stepPortals(dt); // §110: the wormholes (on a server too: going through one is the player's own movement)
     stepFishing(dt); // §106: the line, and the fish that come to it (none on a server: its fish are the server's)
     if (sceneCharge && fxTime >= sceneCharge.at) {
       const c = sceneCharge;
@@ -8875,13 +9578,13 @@ export function boot(win, doc) {
     // Bodies collide, push and stand on each other once everything has moved (CONTRACTS §31). Pigs in unloaded
     // chunks are frozen and stay out of it; lit barrels (explosions.js) take part against the player and pigs.
     bodies.length = 0;
-    if (!riding) bodies.push(player); // a rider sits in the horse's own (taller) body
+    if (!riding && !vehicleControl.riding()) bodies.push(player); // a rider sits in the horse's own (taller) body
     for (const pig of pigs.list) if (world.hasChunkAt(pig.x, pig.z)) bodies.push(pig);
     for (const a of animals.list) if (isBodyAnimal(a) && world.hasChunkAt(a.x, a.z)) bodies.push(a);
     for (const zb of zombies.list) if (world.hasChunkAt(zb.x, zb.z)) bodies.push(zb);
     if (blockPhysics) blockPhysics.bodies(bodies);
     if (bodies.length > 1) resolveBodies(bodies, world.getBlock);
-    const stuck = riding ? NOT_STUCK : unstickPlayer();
+    const stuck = riding || vehicleControl.riding() ? NOT_STUCK : unstickPlayer();
     stepLoose(dt); // §60: after the bodies moved, so a drop flies at where the player now is
     // §2.4 crush: falling ground lifted the player — not on a teleport frame, under fall grace, or on top of a knock.
     if (stuck.lifted > 0 && survival.active && !survival.fallGrace && !teleportFrame && !knockHurtThisFrame) {
@@ -8909,6 +9612,16 @@ export function boot(win, doc) {
     world.update(player.x, player.z);
     updateHit();
     autosaveTick(dt);
+  }
+
+  /** §111: the vehicles, their rounds in flight, the panel aboard and the ring where the gun points. */
+  function renderVehicles(dt) {
+    const playing = /** @type {string} */ (state) === STATE.PLAYING;
+    vehicleRenderer.sync(vehicleControl.vehicles.list, vehicleControl.vehicles.shots, playing ? dt : 0);
+    vehicleHud.show(playing ? vehicleControl.hudView() : null);
+    const pt = playing ? vehicleControl.gunPoint() : null;
+    const s = pt ? vehicleRenderer.screenOf(pt, renderer.three.camera) : null;
+    vehicleHud.ring(s ? { x: (s[0] * 0.5 + 0.5) * (win.innerWidth || 1), y: (0.5 - s[1] * 0.5) * (win.innerHeight || 1) } : null);
   }
 
   /** Camera, sky, highlight, HUD and the draw — every state that has a player. */
@@ -8961,6 +9674,7 @@ export function boot(win, doc) {
     drawAvatar(dt, live, eyeY);
     if (net || remoteRenderer.count() > 0) remoteRenderer.sync(remotes, netNow(), dt); // the other players, live under menus too
     renderCircuitsAndVortices(dt, eyeY, live);
+    renderVehicles(dt);
     renderer.setHighlight(hit);
     renderer.setBrickHighlight(brickHit); // §93
     const SV = survival.inSurvival;
@@ -9045,6 +9759,14 @@ export function boot(win, doc) {
       }
     }
     if (hud.isDebugVisible()) hud.setDebugText(buildDebugText(game, stats));
+    renderer.setFx(fxTime, windNow()); // §108: the clouds drift with the wind, the water ripples
+    // §110.3: one picture a frame of what a wormhole's far mouth sees, drawn into the mouth that shows it
+    if (portalRenderer.count() > 0) {
+      viewEye[0] = player.x;
+      viewEye[1] = player.y + PLAYER_HEIGHT / 2;
+      viewEye[2] = player.z;
+      portalRenderer.capture(renderer, viewEye, farPlaceReady);
+    }
     renderer.render();
   }
 
@@ -9059,6 +9781,21 @@ export function boot(win, doc) {
     eye[2] = player.z;
     vortexRenderer.sync(blackHoles.vortexViews(player.x, eyeY, player.z, VORTEX_MODEL_RANGE, VORTEX_MAX_MODELS, VORTEX_MAX_CORES,
       vortexViewsTmp), fxTime, eye);
+    // §110: the wormholes' mouths, nearest first
+    if (portals.size > 0 || portalRenderer.count() > 0 || portalAnchorCount > 0) {
+      portals.mouths(player.x, eyeY, player.z, PORTAL_DRAW_RANGE, mouthsTmp);
+      if (mouthsTmp.length > 1) mouthsTmp.sort((a, b) => mouthDistance2(a) - mouthDistance2(b));
+      portalRenderer.sync(mouthsTmp, fxTime, dt);
+      // §110.3: the far places of the nearest mouths are kept loaded and meshed, so they can be looked at — and walked into
+      portalAnchorCount = Math.min(mouthsTmp.length, PORTAL_LIVE_MAX);
+      for (let i = 0; i < portalAnchorCount; i++) {
+        const a = portalAnchors[i] || (portalAnchors[i] = [0, 0]);
+        a[0] = mouthsTmp[i].tx;
+        a[1] = mouthsTmp[i].tz;
+      }
+      portalAnchors.length = portalAnchorCount;
+      world.setAnchors(portalAnchors);
+    }
     if (circuits) {
       const moved = !(Math.hypot(player.x - geoEye[0], eyeY - geoEye[1], player.z - geoEye[2]) < CIRCUIT_REBUILD_MOVE);
       if (wiringRebuildDue(geoBuilt, circuits.geometryVersion, circuits.burnVersion, moved, fxTime)) {
@@ -9234,6 +9971,10 @@ export function boot(win, doc) {
     particles.dispose();
     rainRenderer.dispose();
     vortexRenderer.dispose();
+    portalRenderer.dispose();
+    vehicleRenderer.dispose();
+    vehicleControl.dispose();
+    vehicleHud.dispose();
     circuitRenderer.dispose();
     zombieRenderer.dispose();
     zombies.clear();

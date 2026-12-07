@@ -299,6 +299,10 @@ const RECIPE_ROWS = [
   // §100: arrowheads forged from a bar of iron or steel, eight at a time, as the forge's tools are
   ['iron_arrow', 'forge', '4 stick + 4 feather + wrought_iron + charcoal', '8 iron_arrow', 'hammer 4', 25],
   ['steel_arrow', 'forge', '4 stick + 4 feather + steel_bar + charcoal', '8 steel_arrow', 'hammer 5', 30],
+  // §111 the vehicles: rolled plate, forged track links and a bored gun barrel
+  ['steel_plate', 'forge', '3 steel_bar', '2 steel_plate', 'hammer 5', 20],
+  ['track', 'forge', '8 wrought_iron + 2 steel_bar', 'track', 'hammer 5', 40],
+  ['cannon', 'forge', '8 steel_bar + 2 bronze_ingot', 'cannon', 'hammer 5', 60],
   // v0.10 circuits (§8.2): the magneto, the clock spring and the bell's gong are steel. The Collapsar Charge has no recipe:
   // nothing real makes one
   // ---- Workbench (v0.11, CONTRACTS §67; §94): the simple circuit parts
@@ -308,6 +312,12 @@ const RECIPE_ROWS = [
   ['push_button', 'workbench', 'rock + bronze_ingot + 2 copper_wire', 'push_button', 'hammer 3', 5],
   // §94: the Lab — glassware, a steel frame and a battery on a bench: it needs the parts the Workbench makes
   ['lab', 'workbench', '3 glass + 2 steel_bar + 3 bronze_ingot + 6 copper_wire + voltaic_battery + 5 #planks', 'lab', 'hammer 5', 30],
+  // §111: engines, wheels, guns and belts are bench work; so is bolting the Humvee together
+  ['engine', 'workbench', '6 steel_bar + 2 bronze_ingot + 9 copper_wire + voltaic_battery', 'engine', 'hammer 5', 40],
+  ['wheel', 'workbench', '#planks + 2 wrought_iron + leather', 'wheel', 'hammer 4', 8],
+  ['machine_gun', 'workbench', '4 steel_bar + bronze_ingot + wrought_iron', 'machine_gun', 'hammer 5', 30],
+  ['mg_belt', 'workbench', '2 copper_ingot + wrought_iron + 6 black_powder', '4 mg_belt', 'hammer 4', 10],
+  ['humvee', 'workbench', 'engine + 4 wheel + 8 steel_plate + 2 glass', 'humvee', 'hammer 5', 60],
   // ---- Lab (§94): the advanced devices, each built on the simple parts made at the Workbench
   ['relay', 'lab', 'knife_switch + wrought_iron + 6 copper_wire', 'relay', 'hammer 4', 10],
   ['selenium_panel', 'lab', 'terminal_board + selenium + glass + 3 copper_wire', 'selenium_panel', '', 8],
@@ -317,6 +327,13 @@ const RECIPE_ROWS = [
   ['blasting_machine', 'lab', 'push_button + terminal_board + 2 steel_bar + 12 copper_wire', 'blasting_machine', 'hammer 5', 30],
   ['spark_transmitter', 'lab', 'push_button + relay + voltaic_battery + 12 copper_wire + 2 bronze_ingot', 'spark_transmitter', 'hammer 3', 15],
   ['coherer_receiver', 'lab', 'relay + terminal_board + glass + 6 iron_filings', 'coherer_receiver', 'hammer 3', 12],
+  // §111: fuel pressed out of coal, the explosive rounds, the balanced rotor, and the two machines that carry them
+  ['fuel_can', 'lab', '6 coal + steel_plate', '2 fuel_can', 'hammer 4', 15],
+  ['tank_shell', 'lab', '2 steel_bar + copper_ingot + 6 black_powder', '2 tank_shell', 'hammer 5', 12],
+  ['rocket', 'lab', 'steel_bar + cord + 6 black_powder', '2 rocket', 'hammer 5', 12],
+  ['rotor', 'lab', '6 steel_bar + 2 #planks + bronze_ingot', 'rotor', 'hammer 5', 40],
+  ['tank', 'lab', '2 engine + 2 track + 24 steel_plate + cannon + 2 machine_gun', 'tank', 'hammer 6', 90],
+  ['helicopter', 'lab', '2 engine + rotor + 10 steel_plate + 2 glass + 3 machine_gun', 'helicopter', 'hammer 6', 90],
 ];
 
 /** @returns {Recipe} a checked, frozen recipe (throws on a typo, so a bad table fails at import) */

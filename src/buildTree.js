@@ -21,6 +21,7 @@ import { RECIPES, STATION_IDS, STATION_BLOCKS, STATION_NAMES, TAG_LABELS } from 
 import { getBlockDef } from './blocks.js';
 import { FIRE_TRANSFORMS } from './cooking.js';
 import { PARTS } from './circuitParts.js';
+import { VEHICLE_ITEMS } from './vehicleData.js';
 
 /** @typedef {import('./crafting.js').Recipe} Recipe */
 
@@ -34,11 +35,13 @@ const ELECTRIC_ROLES = new Set(['wire', 'junction', 'source', 'contact', 'load']
  * §94.4: the items the tree leaves out while the world's circuits are off (DESIGN-circuits made them): every electric part
  * (the four wires, the Terminal Board, the Voltaic Battery, the switches, the devices: PARTS whose role carries
  * electricity), the materials only they are made of (carbon filament, selenium, iron filings) and the Lab. Black powder,
- * the fuse, the torch and the keg are not circuits: they burn. Sorted.
+ * the fuse, the torch and the keg are not circuits: they burn. §111: and the vehicles, their parts and their rounds. Sorted.
  */
 export const CIRCUIT_KEYS = Object.freeze([...new Set([
   ...Object.values(PARTS).filter((p) => ELECTRIC_ROLES.has(p.role)).map((p) => itemForBlock(p.id)).filter((k) => k !== null),
   'carbon_filament', 'selenium', 'iron_filings', 'lab',
+  // §111: the vehicles — an engine starts on a battery, and what they carry is made at the Workbench and the Lab
+  ...VEHICLE_ITEMS,
 ])].sort());
 const CIRCUIT_SET = new Set(CIRCUIT_KEYS);
 /** §94.4: the workplaces that are circuits (their column goes while the circuits are off). */

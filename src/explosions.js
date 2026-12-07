@@ -106,6 +106,8 @@ import { isAnchorCell, isLoadBearing } from './support.js';
  * @property {number} charges    Collapsar Charges it reached (each handed to onCharge, never destroyed)
  */
 
+/** §111: most blasts waiting for the next step (a burst of rockets); past it a round only puffs. */
+const MAX_QUEUED_BLASTS = 16;
 /** Cause of the support check a hung barrel gets when it stops burning without going off. */
 const CAUSE_HUNG = Object.freeze({ kind: 'physics' });
 
@@ -175,6 +177,13 @@ export class Explosions {
      * @type {((q: number, y: number, r: number) => *)|null}
      */
     this.onCharge = null;
+    /**
+     * §111: something burst at (x, y, z) with this crater radius — kegs, shells, rockets, a burnt-out vehicle (main hurts
+     * the vehicles near it). @type {((x: number, y: number, z: number, radius: number) => *)|null}
+     */
+    this.onBlast = null;
+    /** @type {number[][]} §111: blasts waiting for the next step, [x, y, z, radius] */
+    this._queue = [];
 
     /** seconds of (unpaused) explosions.step time: drives the flash, the shake and the pulse */
     this._clock = 0;
@@ -482,6 +491,11 @@ export class Explosions {
       this._stepTimers(dt);
       this._stepHiss(dt);
       for (let k = 0; k < MAX_EXPLOSIONS_PER_FRAME; k++) if (!this._detonateNext()) break;
+      // §111: shells, rockets and wrecks, at most as many again
+      for (let k = 0; k < MAX_EXPLOSIONS_PER_FRAME && this._queue.length > 0; k++) {
+        const [x, y, z, radius] = /** @type {number[]} */ (this._queue.shift());
+        this.detonate(x, y, z, radius);
+      }
     }
     this._updateLitCells();
   }
@@ -783,6 +797,36 @@ export class Explosions {
     this.lastBlast = info;
   }
 
+  /** §111: burst at (x, y, z) in the next step (from outside it: a round that has just struck). @returns {boolean} taken */
+  queueBlast(x, y, z, radius) {
+    if (!this.physics.isEnabled('explosions') || this._queue.length >= MAX_QUEUED_BLASTS) return false;
+    this._queue.push([x, y, z, radius]);
+    return true;
+  }
+
+  /**
+   * §111: a shell, a rocket or a burning vehicle bursts at (x, y, z): the same blast as a keg's, of this crater radius, in an
+   * undoable event of its own (one shell's crater can be undone like a keg's). Nothing when explosions are off.
+   * @returns {BlastInfo|null}
+   */
+  detonate(cx, cy, cz, radius) {
+    if (!this.physics.isEnabled('explosions') || !(radius > 0) || !Number.isFinite(cx + cy + cz)) return null;
+    const [q, r] = worldToHex(cx, cz);
+    if (!this.physics.world.hasChunkAtCell(q, r)) return null;
+    /** @type {Cause} */
+    const cause = { kind: 'explosion', x: cx, y: cy, z: cz };
+    const event = this.physics.beginEvent('explosion', cause).id;
+    let info;
+    try {
+      info = this._blast(cx, cy, cz, Math.min(radius, BLAST_MAX_RADIUS), event, cause, []);
+    } finally {
+      this.physics.endEvent();
+    }
+    this.blastCount++;
+    this.lastBlast = info;
+    return info;
+  }
+
   /**
    * Break the crater, light the barrels in it, throw debris, knock bodies, seed ONE rim support search, effects.
    * Runs inside the explosion event.
@@ -909,6 +953,7 @@ export class Explosions {
     this._shakeY = cy;
     this._shakeZ = cz;
     this._shakeAmp = BLAST_SHAKE_AMPLITUDE * Math.sqrt(radius / BLAST_RADIUS);
+    if (typeof this.onBlast === 'function') this.onBlast(cx, cy, cz, radius);
 
     return {
       x: cx, y: cy, z: cz, radius, barrels: 0, destroyed: destroyed.length, debris, lit, knocked, rim: rim.length, capped, event,
@@ -1231,6 +1276,7 @@ export class Explosions {
     this._litCells.clear();
     this._litCellList.length = 0;
     this._refunds.clear();
+    this._queue.length = 0;
     this._flashAt = -Infinity;
     this._shakeAt = -Infinity;
     this._hissIn = 0;
@@ -1242,6 +1288,7 @@ export class Explosions {
     for (let i = this.lit.length - 1; i >= 0; i--) this._putOut(i, false);
     for (const rec of this.timers.values()) this._unhang(rec);
     this.timers.clear();
+    this._queue.length = 0;
   }
 }
 

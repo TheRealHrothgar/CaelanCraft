@@ -32,6 +32,7 @@ import {
 } from './config.js';
 import { BLOCK, BIOME, BIOME_NAMES, FLINT_SHARE, getBlockDef } from './blocks.js';
 import { ITEMS, ITEM_KEYS, TIER_NAMES, TIER_SPEED, getItem, itemName } from './items.js';
+import { VEHICLE_ITEMS } from './vehicleData.js';
 import { RECIPES, STATION_IDS, STATION_NAMES, STATION_BLOCKS, getRecipe, inputLabel } from './crafting.js';
 import {
   BLOCK_RULES, PICKABLE, HAND_GATHER, MOB_DROPS, breakSeconds, ruleFor, toolPower, UNDERWATER_DIG_FACTOR, DEEP_BELOW_SEA,
@@ -1355,7 +1356,9 @@ function makeChapters() {
   const climbLight = Math.ceil(GLARE_CLIMB * LIGHT_MAX);
   const torchEvery = 2 * (TORCH_LIGHT - ZOMBIE_DREAD_LIGHT) + 1;
   // the Lab (§94)
-  const devices = RECIPES.filter((r) => /** @type {string} */ (r.station) === 'lab').map((r) => itemName(r.outputs[0].k));
+  // §111: the vehicles' recipes have a page of their own
+  const devices = RECIPES.filter((r) => /** @type {string} */ (r.station) === 'lab' && !VEHICLE_ITEMS.includes(r.outputs[0].k))
+    .map((r) => itemName(r.outputs[0].k));
 
   /** @type {Chapter[]} */
   const chapters = [];
@@ -1827,6 +1830,14 @@ function makeChapters() {
       tip('Every device at the Lab is built on a simple part from the Workbench, so make those first.'),
     ],
     ...recipeTable('lab').map((t) => [t]),
+    [
+      h('Vehicles'),
+      p(`A *Humvee* (four seats, fast), a *Tank* and a *Helicopter* are steel from end to end: plate and track from the Forge, engines and guns from the Workbench, the big machines from the Lab. Hold one and press Place to stand it on the ground.`),
+      p('Press [R] to get in or out, and the number keys to change seats. [W][A][S][D] drive; in the air [Space] climbs and [Shift] sinks. Alone, you drive from any seat.'),
+      p(`The Tank and the Helicopter carry guns for a crew: left click fires the seat's gun, right click its second. A gun with a short crew loads more slowly. Guns use ${itemName('mg_belt')}s, ${itemName('tank_shell')}s and ${itemName('rocket')}s from your pack.`),
+      p(`An engine burns fuel: [R] with a ${itemName('fuel_can')} fills half a tank, and [R] with a ${itemName('steel_plate')} mends a fifth of the hull. [Shift] and a click with a steel hammer packs a vehicle up again.`),
+      tip('A hard landing, a wall at speed or the rotor in a tree costs hull. At nothing, it burns out.'),
+    ],
     [
       h('Why these steps'),
       p(`*Charcoal* is wood baked without air: it burns hotter and cleaner than wood, which is why iron needs it. The Kiln bakes ${recipeInputsProse(charcoal)} into ${charcoal.outputs[0].n} Charcoal.`),

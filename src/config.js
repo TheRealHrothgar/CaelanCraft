@@ -132,18 +132,13 @@ export const CAMPFIRE_CRACKLE_RANGE = 10;           // crackles are audible with
 export const CAMPFIRE_CRACKLES_PER_S = 1.5;         // average crackle rate at the fire (5 until v0.16: a fire pops now and then, it does not rattle)
 
 // Black holes (CONTRACTS §29)
-export const BLACK_HOLE_PULL_RADIUS = 10;           // world units from the hole's centre where the pull acts
-export const BLACK_HOLE_PULL_STRENGTH = 120;        // m/s² at the centre, falling off as (1 − d/R)². Physics turns a pull into a drift of
-                                                    // pull / GROUND_ACCEL in every mode and at any frame rate (§12), which falls below WALK_SPEED
-                                                    // ≈ 1.25 units from a hole on the floor: walking, hopping, sprinting or flying away escapes
-                                                    // from 1.5 units out; standing still never does
-export const BLACK_HOLE_EAT_RADIUS = 4;             // cells whose centre is within this distance of the hole can be swallowed
-export const BLACK_HOLE_EAT_INTERVAL_S = 0.2;       // one eating round per interval (shared clock): each hole swallows at most one cell a round
+// §109: the pull, the reach and what is swallowed all follow from holeField.js's model (the constants are further down)
+export const BLACK_HOLE_EAT_INTERVAL_S = 0.2;       // one eating round per interval (shared clock): each hole swallows eatsPerRound(size) cells a round
 export const BLACK_HOLE_MAX_EATS_PER_FRAME = 64;    // across all holes; a safety bound on setBlock calls (re-meshing is bounded by the next line)
 export const BLACK_HOLE_MAX_EAT_CHUNKS_PER_FRAME = 1; // distinct chunks one frame's eats may dirty (World.update re-meshes each at once, §9.1
                                                     // step 2); the frame's first eat always goes, even when it dirties several at a chunk border
 export const BLACK_HOLE_MAX_TRACKED = 256;          // holes beyond this are inert (no pull, eating or swallowing) until others are broken
-export const BLACK_HOLE_RESPAWN_RINGS = 32;         // cell rings around the world spawn searched for a respawn point out of every hole's reach
+export const BLACK_HOLE_RESPAWN_RINGS = 128;        // cell rings around the world spawn searched for a respawn point out of every hole's reach
                                                     // (a 256-hole cluster at spawn needs ~20; one search costs ~1 ms, ~10–30 ms when holes carpet it all)
 export const BLACK_HOLE_SWALLOW_LINE_S = 2;         // the "swallowed" chat line and sound repeat at most this often
 
@@ -423,11 +418,9 @@ export const CIRCUIT_OVERLAY_RANGE = 64;            // moving and lit overlays d
 export const MAX_CIRCUIT_OVERLAYS = 512;            // … at most this many, nearest first
 // ---- Black holes v2 (§54; docs/DESIGN-circuits.md §2)
 export const BLACK_HOLE_ARM_S = 0.4;                // ARM: the charge is still a block …
-export const BLACK_HOLE_FLASH_S = 0.3;              // … FLASH: the cell becomes BLACK_HOLE, a light and a screen flash …
-export const BLACK_HOLE_IMPLODE_S = 1.2;            // … IMPLODE: the pull ramps as s², then VORTEX forever
-export const BLACK_HOLE_SWIRL = 1.6;                // tangential pull = SWIRL · radial · min(1, ρ / SWIRL_CORE): a ~58° inward spiral
-export const BLACK_HOLE_SWIRL_CORE = 1.5;
-export const BLACK_HOLE_FLASH_INTENSITY = 220;      // peak of the shared flash PointLight, fading as (1 − u)²
+export const BLACK_HOLE_FLASH_S = 0.9;              // … FLASH (§109: the explosion): the cell becomes BLACK_HOLE, the fireball, the shock ring …
+export const BLACK_HOLE_IMPLODE_S = 1.6;            // … IMPLODE: the fireball falls back in, the pull ramps as s², then VORTEX
+export const BLACK_HOLE_FLASH_INTENSITY = 900;      // peak of the shared flash PointLight, fading as (1 − u)²
 export const BLACK_HOLE_FLASH_COLOR = 0xfff4e6;     // warm white
 export const BLACK_HOLE_SCREEN_FLASH_RANGE = 48;    // the white screen flash fades out by this distance …
 export const BLACK_HOLE_SCREEN_FLASH_S = 0.6;       // … over this long …
@@ -436,6 +429,62 @@ export const BLACK_HOLE_SCREEN_FLASH_GAP_S = 0.5;   // … and starts at most on
 export const BLACK_HOLE_PINCH_DEG = 8;              // FOV pinch during IMPLODE …
 export const BLACK_HOLE_PINCH_RANGE = 24;           // … fading out by this distance
 export const BLACK_HOLE_STRETCH_DEG = 4;            // FOV stretch inside the nearest vortex's pull radius
+// Black holes v3 (CONTRACTS §109). The model's constants (holeField.js derives everything else from them):
+export const BLACK_HOLE_C = 24;                     // the speed of light of this world, m/s: nothing moves faster (a sprinting flight is 21.6)
+export const BLACK_HOLE_RS = 0.3;                   // the Schwarzschild radius of a seed mass (m): the black core that is drawn. With c it
+                                                    // fixes the gravitational parameter of a seed mass, Γ = r_s·c²/2 = 86.4 m³/s²
+export const BLACK_HOLE_SOUND_SPEED = 4.3;          // c_s of the medium: the inflow is in free fall inside the Bondi radius 2Γ/c_s² (9.3 m)
+export const BLACK_HOLE_FLOW_MIN = 0.6;             // the inflow is dropped where it has fallen to this (the reach: 25 m for a seed mass)
+export const BLACK_HOLE_DISK_SHARE = 0.8;           // ε: the swirl is this share of the Keplerian speed
+export const BLACK_HOLE_DRAG = 0.3;                 // 1/s: a hole takes up the flow it sits in at this rate (it accretes the medium)
+export const BLACK_HOLE_SOFT = 0.3;                 // the softening of hole-on-hole gravity (m): well inside the distance at which two merge
+export const BLACK_HOLE_MAX_SPEED = 8;              // c/3: a hole never moves faster (its cell must keep up with it)
+export const BLACK_HOLE_SEED_MASS_T = 100000;       // M0: the mass (tonnes) a Collapsar Charge collapses into; size = mass / M0
+export const BLACK_HOLE_MAX_SIZE = 4;               // every radius is worked out from min(size, this): the world holds no larger horizon
+export const BLACK_HOLE_EATS_PER_ROUND = 2;         // cells a seed-mass hole swallows a round (× size, at most 16); × 3 while it implodes
+export const BLACK_HOLE_BLAST_R = 10;               // the fireball's radius at the end of FLASH (m); Sedov–Taylor: R ∝ t^(2/5)
+export const BLACK_HOLE_FORM_S = 1.2;               // the central mass pops in and the photon ring flares over this long
+export const BLACK_HOLE_MERGE_LOSS = 0.048;         // the share of a pair's mass radiated away in an equal-mass merger (× (4η)²)
+export const HAWKING_SEED_CHARGE = 0.75;            // the charge of one Hawking Seed, in seed masses: a hole unbinds at charge ≥ mass (a new hole takes two seeds)
+export const BLACK_HOLE_EVAPORATE_S = 30;           // an unbound seed-mass hole radiates itself away over this long; a heavier one over (mass)³ times that (Hawking: τ ∝ M³) …
+export const BLACK_HOLE_EVAPORATE_MAX_S = 180;      // … at most this
+export const BLACK_HOLE_WIND_R = 1.35;              // the radiation wind of an evaporating hole: c·(1/f² − 1)·(r_w/r)², r_w = this × its size
+export const BLACK_HOLE_BURST_S = 1.4;              // a shock ring (a merger's, the last flash of an evaporation) is drawn this long
+export const HOLE_MEMORY_MAX = 4096;                // cells of a hole's memory tesseract that are kept (the fullest, when over)
+export const HOLE_MEMORY_RETURN_MAX = 40;           // stacks and beings an evaporating hole gives back at most
+// Wormholes (CONTRACTS §110)
+export const PORTAL_RADIUS = 1;                     // a mouth is a sphere of this radius (m): the throat
+export const PORTAL_LIFT = 2.5;                     // a generator's mouth is centred this far above the bottom of its cell: stand on the
+                                                    // generator and your middle is inside it
+export const PORTAL_LOOSE_LIFT = 1.5;               // a loose far mouth is centred this far above the ground it floats over: walk into it
+export const PORTAL_REARM = 0.6;                    // a traveller that came out of a mouth must leave it by this much before it can go in again
+export const PORTAL_WANDER_S = 20;                  // an open unpaired wormhole's far mouth snaps to another place every this many seconds
+export const PORTAL_RANDOM_MIN = 200;               // … this far from the generator at least …
+export const PORTAL_RANDOM_MAX = 1500;              // … and at most
+export const PORTAL_MAX = 64;                       // generators tracked (the rest do nothing)
+export const PORTAL_DRAW_RANGE = 96;                // mouths are drawn within this …
+export const PORTAL_MAX_DRAWN = 8;                  // … the nearest this many
+// §110.5: a wormhole is held open by POWER. The Portal Generator is a circuit load (circuitParts 'portal'); its field
+// follows its supply, d(field)/dt = (powered − field) / PORTAL_TAU_S, and the mouth's radius is PORTAL_RADIUS × field.
+export const PORTAL_MIN_V = 4.5;                    // the generator holds its field from this voltage (a battery's last volts) …
+export const PORTAL_AMPS = 6;                       // … and draws this: one Voltaic Battery (3600 A·s) holds a wormhole for 10 minutes
+export const PORTAL_TAU_S = 1.5;                    // the field's time constant: it opens as 1 − e^(−t/τ) and collapses as e^(−t/τ)
+export const PORTAL_PINCH = 0.05;                   // below this share of its radius the throat pinches off: the wormhole is gone
+export const PORTAL_PASS = 0.5;                     // a body passes only a throat at least this wide (a thrown item passes any)
+// §110.3: what a mouth shows is the far place itself, drawn from the far mouth into a cube of pictures.
+// §110.6 the Portal Gun: a shot is a mouth with a full field and no generator. Its own charge holds the field for a few
+// seconds, by chance; then the field leaks away in PORTAL_TAU_S like any unpowered one (too narrow to walk through after
+// about 1 s more, pinched off after about 4.5 s).
+export const PORTAL_SHOT_MIN_S = 4;                 // a shot's charge holds its field at least this long …
+export const PORTAL_SHOT_MAX_S = 10;                // … and at most this (evenly between: portals.shotHold)
+export const PORTAL_SHOTS_MAX = 4;                  // shots still held at once: one more and the oldest lets go
+export const PORTAL_GUN_RANGE = 48;                 // the gun reaches this far (m): the mouth opens against what the shot lands on, or in the air at this distance
+export const PORTAL_GUN_COOLDOWN_S = 0.8;           // the gun's capacitor takes this long to charge again
+export const PORTAL_GUN_NEAR = 2.5;                 // a mouth never opens with its centre nearer the shooter's eye than this (it would swallow them at once)
+export const PORTAL_LIVE_MAX = 2;                   // the nearest this many mouths show the far place live (the rest keep their last picture)
+export const PORTAL_CUBE_SIZE = 256;                // each of a mouth's six pictures of the far place is this many pixels square
+export const PORTAL_VIEW_CHUNKS = 2;                // the world is kept loaded and meshed this many chunks round a far mouth that is looked at
+export const PORTAL_VIEW_RANGE = 34;                // … and the far place is drawn out to this many metres, fading into its haze
 export const VORTEX_MODEL_RANGE = 128;              // cores and billboards drawn within this …
 export const VORTEX_MAX_MODELS = 16;                // … disks, shells and the lensed band only for the nearest this many …
 export const VORTEX_MAX_CORES = 256;                // … and at most this many cores and billboards
@@ -445,7 +494,8 @@ export const VORTEX_SPIRAL_K = 3.33;                // dθ/d ln ρ of the inflow
 export const VORTEX_INFLOW = 1.2;                   // inflow speed: dρ/dt = −VORTEX_INFLOW / √ρ
 export const VORTEX_FLOW_RATE = 9;                  // the disk's dash phase advances this many rad/s
 export const VORTEX_BILLBOARD = 3.6;                // the shadow / photon-ring / lensed-band quad, world units square
-export const VORTEX_CORE_R = 0.3;                   // the black core's radius
+export const VORTEX_CORE_R = 0.3;                   // the horizon's radius for a seed mass (BLACK_HOLE_RS); the sphere that is drawn is the next line's
+export const VORTEX_SHADOW_R = 0.68;                // the opaque black sphere that is drawn (× the hole's size): the shadow up to just inside its photon ring (0.72), so that nothing behind a hole — land, water, clouds, sparks — is ever seen through it
 export const VORTEX_EVENT_R = 0.45;                 // particles and infall items vanish inside this radius
 export const MAX_INFALL_BLOCKS = 96;                // eaten blocks drawn spiralling in; past this the oldest finishes at once
 export const MAX_INFALL_MOBS = 8;                   // swallowed pigs / zombies drawn spiralling in

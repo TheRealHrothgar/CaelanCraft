@@ -4,6 +4,7 @@ import {
   TREE_STATIONS, TREE_LANES, buildTreeModel, layoutTree, treeStates, columnProgress, gatherOf, toolItemFor, makerOf, placeId,
   TREE_PLACE_Y, TREE_HEAD_H, CIRCUIT_KEYS, CIRCUIT_STATIONS, isCircuitKey, revealTree, revealedTree, moreId,
 } from '../../src/buildTree.js';
+import { VEHICLE_ITEMS } from '../../src/vehicleData.js';
 import { RECIPES, STATION_BLOCKS } from '../../src/crafting.js';
 import { ITEMS, ITEM_KEYS as ITEM_KEYS_ALL, TAGS, itemForBlock } from '../../src/items.js';
 
@@ -223,8 +224,10 @@ describe('the build tree with the circuits off (§94.4)', () => {
   const off = buildTreeModel({ circuits: false });
   it('the circuit keys: every electric part, the materials only they take, and the Lab; what burns is not a circuit', () => {
     expect(CIRCUIT_KEYS).toEqual(['blasting_machine', 'brown_wire', 'carbon_filament', 'clockwork_timer', 'coherer_receiver',
-      'copper_wire', 'earth_wire', 'electric_bell', 'filament_lamp', 'igniter', 'iron_filings', 'knife_switch', 'lab', 'push_button',
-      'relay', 'selenium', 'selenium_panel', 'spark_transmitter', 'terminal_board', 'voltaic_battery', 'white_wire']);
+      'copper_wire', 'earth_wire', 'electric_bell', 'filament_lamp', 'igniter', 'iron_filings', 'knife_switch', 'lab',
+      'portal_generator', 'push_button', // §110.5: the Portal Generator is a load — with the circuits off nothing could power it
+      'relay', 'selenium', 'selenium_panel', 'spark_transmitter', 'terminal_board', 'voltaic_battery', 'white_wire',
+      ...VEHICLE_ITEMS].sort()); // §111: an engine starts on a battery
     for (const k of ['black_powder', 'powder_fuse', 'powder_keg', 'torch', 'sulfur', 'saltpetre', 'campfire', 'collapsar_charge']) {
       expect(isCircuitKey(k), k).toBe(false);
     }

@@ -122,7 +122,7 @@ const isBlockItem = (k) => ITEMS[k].kind === 'block';
 // ---------------------------------------------------------------------------------------------
 
 describe('the recipe table (§7.3)', () => {
-  it('has 136 recipes with unique ids: 44 at hand, 29 at the stump, 27 at the kiln, 5 at the bloomery, 18 at the forge, 5 at the workbench and 8 at the lab', () => {
+  it('has 150 recipes with unique ids: 44 at hand, 29 at the stump, 27 at the kiln, 5 at the bloomery, 21 at the forge, 10 at the workbench and 14 at the lab', () => {
     // §7.3's 89, plus DESIGN-circuits §8.2's 25 (6 at hand, 11 at the stump, 4 at the kiln, 1 at the bloomery, 3 at the forge)
     // + the flint dart (CONTRACTS §60) and the Workbench (§67), whose 8 advanced devices moved off the stump (3), the kiln
     // (1), the forge (3) and the hands (1)
@@ -134,12 +134,12 @@ describe('the recipe table (§7.3)', () => {
     // Crude Bow (stump; the Bow Stave is split from a log now); + the Treated Stave, the Copper and Bronze Arrows (kiln);
     // + the Iron and Steel Arrows (forge); + the Recurve Bow and (§103) the Spyglass (the stump: basic survival items, not
     // the circuits' Workbench)
-    expect(RECIPES).toHaveLength(136); // + §106 the Fishing Rod; + the Snare (§69); + Healwort tea (§76 flora); + the Fletched Dart (§76 fauna); + the Lab (§94)
+    expect(RECIPES).toHaveLength(150); // §111: + the 14 of the vehicles; // + §106 the Fishing Rod; + the Snare (§69); + Healwort tea (§76 flora); + the Fletched Dart (§76 fauna); + the Lab (§94)
     const ids = RECIPES.map((r) => r.id);
-    expect(new Set(ids).size).toBe(136);
+    expect(new Set(ids).size).toBe(150);
     const by = {};
     for (const r of RECIPES) by[r.station] = (by[r.station] ?? 0) + 1;
-    expect(by).toEqual({ hand: 44, stump: 29, kiln: 27, bloomery: 5, forge: 18, workbench: 5, lab: 8 });
+    expect(by).toEqual({ hand: 44, stump: 29, kiln: 27, bloomery: 5, forge: 21, workbench: 10, lab: 14 }); // §111: the vehicles
     // listed station by station, in lane order
     const order = RECIPES.map((r) => STATION_IDS.indexOf(r.station));
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -435,7 +435,7 @@ describe('listRecipes', () => {
   it('sorts craftable first, then by missing input units, then in recipe order', () => {
     const pack = new FakePack({ plant_fibre: 2, rock: 1 });
     const list = listRecipes(pack, { hand: true });
-    expect(list).toHaveLength(136); // §106; §100 + §101 + §102; §100 the bows and the arrows, §103 the Spyglass
+    expect(list).toHaveLength(150); // §111; // §106; §100 + §101 + §102; §100 the bows and the arrows, §103 the Spyglass
     expect(list.slice(0, 2).map((r) => r.id)).toEqual(['cord', 'hammerstone']);
     expect(list.filter((r) => r.craftable).map((r) => r.id)).toEqual(['cord', 'hammerstone']);
     for (let i = 1; i < list.length; i++) {
@@ -486,7 +486,7 @@ describe('listRecipes', () => {
   it('filters by station, and counts what queued jobs reserve as gone', () => {
     const pack = new FakePack({ plant_fibre: 4 });
     expect(listRecipes(pack, { hand: true }, { station: 'kiln' }).map((r) => r.station)).toEqual(new Array(27).fill('kiln')); // §100: + 3
-    expect(listRecipes(pack, { hand: true }, { station: 'all' })).toHaveLength(136);
+    expect(listRecipes(pack, { hand: true }, { station: 'all' })).toHaveLength(150);
     const q = new CraftQueue();
     expect(q.enqueue('fibre_bandage', 1, pack, { hand: true }).ok).toBe(true); // reserves 3 of the 4 fibre
     const cord = listRecipes(pack, { hand: true }, { queue: q }).find((r) => r.id === 'cord');
@@ -888,12 +888,13 @@ describe('the Workbench and the Lab: circuits come later (CONTRACTS §67, §94)'
       expect(rec.station, id).toBe('lab');
       expect(rec.inputs.some((i) => 'k' in i && [...ELEMENTARY, 'relay'].includes(i.k)), id).toBe(true);
     }
-    expect(RECIPES.filter((r) => r.station === 'lab').map((r) => r.id).sort()).toEqual([...ADVANCED].sort());
+    expect(RECIPES.filter((r) => r.station === 'lab').map((r) => r.id).sort())
+      .toEqual([...ADVANCED, 'fuel_can', 'tank_shell', 'rocket', 'rotor', 'tank', 'helicopter'].sort()); // §111
   });
   it('the elementary parts are made at the Workbench, with the Lab; the consumables stay at hand and at the stump', () => {
     for (const id of ELEMENTARY) expect(getRecipe(id).station, id).toBe('workbench');
     // only the circuit parts and the Lab: the Recurve Bow and (§103) the Spyglass, basic survival items, are the stump's
-    expect(RECIPES.filter((r) => r.station === 'workbench').map((r) => r.id).sort()).toEqual([...ELEMENTARY, 'lab'].sort());
+    expect(RECIPES.filter((r) => r.station === 'workbench').map((r) => r.id).sort()).toEqual([...ELEMENTARY, 'lab', 'engine', 'wheel', 'machine_gun', 'mg_belt', 'humvee'].sort()); // §111
     for (const [id, station] of Object.entries(CONSUMABLES)) expect(getRecipe(id).station, id).toBe(station);
   });
   it('the flint tools are knapped at the Work Stump (§94); the stone and flint arrows at hand (§100: the darts are retired)', () => {

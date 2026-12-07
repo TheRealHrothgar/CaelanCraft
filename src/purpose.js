@@ -91,6 +91,23 @@ export const PURPOSE = Object.freeze({
   pennant: 'Shows the wind. Stalk game with the wind in your face.',
   // ---- finding the way (§102)
   compass: 'Carry it, and the wind vane shows north.',
+  // ---- wormholes (§110.6)
+  portal_gun: 'Opens a wormhole where you aim. It lasts a few seconds.',
+  // ---- vehicles (§111)
+  steel_plate: 'Builds vehicles. In hand, R on a vehicle mends it.',
+  engine: 'Drives a vehicle.',
+  wheel: 'A Humvee needs four.',
+  track: 'A tank runs on two.',
+  rotor: 'Lifts a helicopter.',
+  machine_gun: 'Arms the tank and the helicopter.',
+  cannon: 'The tank gun.',
+  fuel_can: 'R on a vehicle with it in hand: half a tank.',
+  mg_belt: 'Feeds every machine gun on a vehicle.',
+  tank_shell: 'The tank gun fires it. It bursts.',
+  rocket: 'The helicopter pilot fires them. They burst.',
+  humvee: 'Four seats, fast over open ground. Place it, then R to get in.',
+  tank: 'Armour, a big gun and two machine guns. R to get in.',
+  helicopter: 'Flies. Rockets, a nose gun and two door guns. R to get in.',
 });
 
 /**

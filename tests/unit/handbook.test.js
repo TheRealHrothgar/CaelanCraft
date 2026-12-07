@@ -11,6 +11,7 @@ import {
   FLINT_SEEN, ANIMAL_R, HERD_WORDS, PROSE_KINDS, ELEMENTARY_PARTS, toolPowers, huntTargets, zombieTargets, herdBiomes, lureText, zombieStrike,
   SPREAD_WORDS, patchCaps, PICKED_WORDS, blocksPerTool, hoursToTired,
 } from '../../src/handbook.js';
+import { VEHICLE_ITEMS } from '../../src/vehicleData.js';
 import { ITEMS, ITEM_KEYS, TIER_NAMES, TIER_SPEED, itemName, isItemKey } from '../../src/items.js';
 import { RECIPES, STATION_IDS, STATION_NAMES, inputLabel } from '../../src/crafting.js';
 import {
@@ -304,7 +305,7 @@ describe('handbook: generated tables match the game (§14.1)', () => {
       }
     }
     // 89 recipes in all (37 / 12 / 21 / 4 / 15)
-    expect(STATION_IDS.map((s) => tableById(`recipes-${s}`).rows.length)).toEqual([44, 29, 27, 5, 18, 5, 8]); // §106: + the Fishing Rod at the stump; // §100.6 / §103: the Recurve Bow and the Spyglass at the stump (basic survival, not the circuits' Workbench); §102: + the Compass at the Forge; §100 + §103: the bows, the arrows of every age, the Spyglass; // §101: + the Pennant at hand; §100: + Arrows at hand, the Bow Stave and the Bow at the stump; // §94: flint tools to the stump, simple parts to the Workbench, devices to the Lab; // §85: + the Grass Bed at hand, the Well, the Rain Barrel and the Bed at the stump; v0.11: + the Workbench (§67); v0.14: + Healwort tea and the Fletched Dart (§76)
+    expect(STATION_IDS.map((s) => tableById(`recipes-${s}`).rows.length)).toEqual([44, 29, 27, 5, 21, 10, 14]); // §111: + the vehicles; // §106: + the Fishing Rod at the stump; // §100.6 / §103: the Recurve Bow and the Spyglass at the stump (basic survival, not the circuits' Workbench); §102: + the Compass at the Forge; §100 + §103: the bows, the arrows of every age, the Spyglass; // §101: + the Pennant at hand; §100: + Arrows at hand, the Bow Stave and the Bow at the stump; // §94: flint tools to the stump, simple parts to the Workbench, devices to the Lab; // §85: + the Grass Bed at hand, the Well, the Rain Barrel and the Bed at the stump; v0.11: + the Workbench (§67); v0.14: + Healwort tea and the Fletched Dart (§76)
   });
 
   it('tool labels name the cheapest tool that qualifies, "+" when better ones exist', () => {
@@ -1407,12 +1408,14 @@ describe('handbook: the game since v0.11 (CONTRACTS §59–§73): the day, zombi
       expect(atLab.some((r) => r.inputs.some((i) => i.k === k)), k).toBe(true);
     }
     // every device starts from a simple part, or from a device that does
-    for (const r of atLab) expect(ELEMENTARY_PARTS.includes(r.inputs[0].k) || labMade.has(r.inputs[0].k), r.id).toBe(true);
+    const devices = atLab.filter((r) => !VEHICLE_ITEMS.includes(r.outputs[0].k)); // §111: the vehicles' recipes have their own page
+    for (const r of devices) expect(ELEMENTARY_PARTS.includes(r.inputs[0].k) || labMade.has(r.inputs[0].k), r.id).toBe(true);
     expect(text).toContain(`the simple parts are made there, the ${listJoin(ELEMENTARY_PARTS.map((k) => itemName(k)))}.`);
     const lab = RECIPES.find((r) => r.id === 'lab');
     expect(lab.station).toBe('workbench');
     expect(text).toContain(`It is built at the Workbench from ${recipeInputsProse(lab)}, with an Iron Hammer`);
-    expect(text).toContain(`It builds the clever devices on top of the simple parts: the ${listJoin(atLab.map((r) => itemName(r.outputs[0].k)))}.`);
+    expect(text).toContain(`It builds the clever devices on top of the simple parts: the ${listJoin(devices.map((r) => itemName(r.outputs[0].k)))}.`);
+    expect(text).toContain('Press R to get in or out, and the number keys to change seats.');
     expect(text).toContain('the Forge, the Workbench, the Lab) has its own lane');
   });
 });

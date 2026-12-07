@@ -103,7 +103,7 @@ export const COMMANDS = Object.freeze([
   { name: 'radio', usage: 'radio <channel>', summary: 'send a radio pulse on channel 1–16 or a wavelength 300m–1050m, from you (a rune: from its cell)', args: ['word'], min: 1 },
   { name: 'volts', usage: 'volts q y r', summary: 'measure the circuit part in that cell: volts, earth, its network', args: ['cell', 'cell', 'cell'], min: 3 },
   { name: 'circuits', usage: 'circuits [status|on|off]', summary: 'count the circuit parts, or switch circuits on / off for this world (saved)', args: ['choice:status|on|off'], min: 0 },
-  { name: 'blackholes', usage: 'blackholes [status|on|off|list]', summary: 'count the black holes, list the nearest, or switch them on / off for this world (saved)', args: ['choice:status|on|off|list'], min: 0 },
+  { name: 'blackholes', usage: 'blackholes [status|on|off|list|memory]', summary: 'count the black holes, list the nearest (with their masses), read what the nearest remembers swallowing, or switch them on / off for this world (saved)', args: ['choice:status|on|off|list|memory'], min: 0 },
   // v0.10 hands (CONTRACTS §60): the Q and G keys as commands
   { name: 'drop', usage: 'drop [count|all]', summary: 'drop the item in hand in front of you (default 1; Q, Shift+Q for the stack)', args: ['word'], min: 0, consoleOnly: true },
   { name: 'despawn', usage: 'despawn [radius]', summary: 'remove the items lying loose within radius cells of you (a rune: of itself); no radius: all of them', args: ['num'], min: 0 },
@@ -367,6 +367,7 @@ export function resolveHexBlock(token) {
  * @property {(on: boolean) => (boolean|void)} setEnabled
  * @property {() => string} status
  * @property {(x: number, y: number, z: number) => string[]} list
+ * @property {(x: number, y: number, z: number) => string[]} [memoryOf] what the nearest hole remembers (CONTRACTS 109.7)
  */
 
 /**
@@ -1349,7 +1350,7 @@ function circuitCommand(spec, args, ctx) {
   return ok(parts.join(' · '));
 }
 
-/** @returns {CommandResult} blackholes [status|on|off|list] */
+/** @returns {CommandResult} blackholes [status|on|off|list|memory] */
 function blackHolesCommand(spec, args, ctx) {
   const bh = ctx.blackHoles;
   if (!bh) return fail(spec, 'black holes are not available here');
@@ -1358,6 +1359,12 @@ function blackHolesCommand(spec, args, ctx) {
   if (what === 'list') {
     const p = ctx.player;
     const lines = bh.list(p.x, p.y, p.z);
+    return ok(Array.isArray(lines) && lines.length > 0 ? lines.join('\n') : 'no black holes');
+  }
+  if (what === 'memory') {
+    // §109.7: the nearest hole's memory tesseract, read out
+    const p = ctx.player;
+    const lines = typeof bh.memoryOf === 'function' ? bh.memoryOf(p.x, p.y, p.z) : null;
     return ok(Array.isArray(lines) && lines.length > 0 ? lines.join('\n') : 'no black holes');
   }
   const on = what === 'on';

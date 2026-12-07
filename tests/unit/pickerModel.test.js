@@ -9,6 +9,7 @@ import {
   OTHER_SECTION_ID, OTHER_ITEMS_SECTION_ID, RECENT_SECTION_ID, PICKER_RECENT_MAX,
   PICKER_SLOT_PX, PICKER_GAP_PX, PICKER_COL_W, PICKER_ROW_H,
 } from '../../src/pickerModel.js';
+import { VEHICLE_ITEMS } from '../../src/vehicleData.js';
 import { BLOCKS, BLOCK, PICKER_ORDER, isPlaceable } from '../../src/blocks.js';
 import { partTip } from '../../src/circuitParts.js';
 import { ITEMS, ITEM_KEYS, TIER_NAMES, getItem } from '../../src/items.js';
@@ -45,7 +46,7 @@ const byName = (name) => /** @type {*} */ (BLOCKS.find((b) => b.name === name)).
 const names = (model, ids) => ids.map((id) => model.info.get(id).name);
 const BLOCK_TITLES = ['Stone', 'Earth', 'Wood', 'Ores & Metals', 'Colour', 'Glass & Light', 'Camp & Crafts', 'Black Powder',
   'Circuits', 'Exotic', 'Liquids'];
-const ITEM_TITLES = ['Tools', 'Weapons', 'Food', 'Materials', 'Clothes & Healing'];
+const ITEM_TITLES = ['Tools', 'Weapons', 'Vehicles', 'Food', 'Materials', 'Clothes & Healing']; // §111: + Vehicles
 
 describe('buildPickerModel: sections and families (§5.2)', () => {
   it('every placeable block appears exactly once across the sections (families and singles)', () => {
@@ -174,16 +175,17 @@ describe('buildPickerModel: every item (tools, weapons, food, materials, clothes
     }
     for (const s of PICKER_SECTIONS) for (const it of s.items) if (typeof it !== 'string') famKeys.push(it.key);
     expect(new Set(famKeys).size).toBe(famKeys.length);
-    expect(new Set([...PICKER_SECTIONS, ...PICKER_ITEM_SECTIONS].map((s) => s.id)).size).toBe(16);
+    expect(new Set([...PICKER_SECTIONS, ...PICKER_ITEM_SECTIONS].map((s) => s.id)).size).toBe(17); // §111: + Vehicles
   });
 
   it('the item sections, their rail icons and their entries', () => {
     expect(PICKER_ITEM_SECTIONS.map((s) => [s.id, s.title, s.icon])).toEqual([
-      ['tools', 'Tools', 'iron_pick'], ['weapons', 'Weapons', 'iron_sword'], ['food', 'Food', 'roast_pork'],
+      ['tools', 'Tools', 'iron_pick'], ['weapons', 'Weapons', 'iron_sword'], ['vehicles', 'Vehicles', 'tank'], ['food', 'Food', 'roast_pork'],
       ['materials', 'Materials', 'copper_ingot'], ['clothes', 'Clothes & Healing', 'straw_hat']]);
     const kinds = (id) => section(id).entries.map((e) => (e.type === 'family' ? `[${e.key}]` : e.key));
     expect(kinds('tools')).toEqual(['[picks]', '[axes]', '[shovels]', '[hammers]', '[knives]', 'fire_drill', 'crucible',
-      'casting_mold', 'compass', 'handbook', 'spyglass', 'fishing_rod']); // §102: the Compass; §103: + the Spyglass; §106: + the Fishing Rod
+      'casting_mold', 'compass', 'handbook', 'spyglass', 'fishing_rod', 'portal_gun']); // §110.6: + the Portal Gun; §102: the Compass; §103: + the Spyglass; §106: + the Fishing Rod
+    expect(kinds('vehicles')).toEqual(['humvee', 'tank', 'helicopter', '[vehicle-supplies]', '[vehicle-parts]']); // §111
     expect(kinds('weapons')).toEqual(['[swords]', 'flint_spear', '[bows]', 'rock']); // §100: + Bows & Arrows, − the darts
     expect(kinds('food')).toEqual(['[meat]', '[fish-eggs]', '[fruit-nuts]', '[roots]', '[mushrooms]', '[pots]', 'snow']);
     expect(kinds('clothes')).toEqual(['straw_hat', 'leather_hood', 'grass_cape', 'leather_coat', 'hide_shoes', 'fibre_bandage',
@@ -218,10 +220,11 @@ describe('buildPickerModel: every item (tools, weapons, food, materials, clothes
       expect(model.info.get(k)?.section, k).toBe(cures.includes(k) ? 'clothes' : 'food');
     }
     // materials: Materials, except what is thrown, the field book and what belongs with the food (the pots, the cactus fruit)
-    const elsewhere = { rock: 'weapons', handbook: 'tools', compass: 'tools', spyglass: 'tools', clay_pot: 'food', salt_pot: 'food', pot_snow: 'food',
+    const elsewhere = { rock: 'weapons', handbook: 'tools', compass: 'tools', spyglass: 'tools', portal_gun: 'tools', clay_pot: 'food', salt_pot: 'food', pot_snow: 'food',
       unpeeled_cactus_fruit: 'food',
       // §100: the arrows of every age, with the bows
-      stone_arrow: 'weapons', flint_arrow: 'weapons', copper_arrow: 'weapons', bronze_arrow: 'weapons', iron_arrow: 'weapons', steel_arrow: 'weapons' };
+      stone_arrow: 'weapons', flint_arrow: 'weapons', copper_arrow: 'weapons', bronze_arrow: 'weapons', iron_arrow: 'weapons', steel_arrow: 'weapons',
+      ...Object.fromEntries(VEHICLE_ITEMS.map((k) => [k, 'vehicles'])) }; // §111
     for (const k of NON_BLOCK_KEYS.filter((x) => ITEMS[x].kind === 'material')) {
       expect(model.info.get(k)?.section, k).toBe(elsewhere[k] ?? 'materials');
     }
@@ -287,7 +290,7 @@ describe('searchBlocks (§5.5)', () => {
     expect(find('torch')).toEqual(['torch']);
     expect(find('linstock')).toEqual(['torch']);
     expect(find('slow match')).toEqual(['torch']);
-    expect(find('black hole')).toEqual(['collapsar_charge']);
+    expect(find('black hole')).toEqual(['collapsar_charge', 'hawking_seed']); // §109: what makes one and what ends one
     expect(find('barrel')).toEqual(['rain_barrel', 'powder_keg']); // §85: the Rain Barrel by its name, then the keg by its alias
     expect(find('ignition switch')).toEqual(['knife_switch']);
     expect(find('power source')).toEqual(['voltaic_battery']);
@@ -351,7 +354,7 @@ describe('searchBlocks (§5.5)', () => {
     expect(find('throw')).toEqual(['flint_spear', 'rock']);
     expect(find('weapon')).toEqual(['bronze_sword', 'iron_sword', 'steel_sword', 'flint_spear', 'crude_bow', 'recurve_bow', 'stone_arrow',
       'flint_arrow', 'copper_arrow', 'bronze_arrow', 'iron_arrow', 'steel_arrow', 'rock']);
-    expect(find('tools')).toHaveLength(34); // §102: + the Compass; §103: + the Spyglass; §106: + the Fishing Rod
+    expect(find('tools')).toHaveLength(35); // §110.6: + the Portal Gun; §102: + the Compass; §103: + the Spyglass; §106: + the Fishing Rod
     expect(find('bandage')).toEqual(['fibre_bandage', 'rag_bandage']);
     expect(find('hat')).toEqual(['straw_hat', 'leather_hood']);
     // blocks and items together, blocks first (section order)
